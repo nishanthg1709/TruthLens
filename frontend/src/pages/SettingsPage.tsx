@@ -59,7 +59,7 @@ export const SettingsPage: React.FC = () => {
           Settings
         </h1>
         <p className="text-sm text-tl-muted mt-1">
-          Configure workstation display preferences, FastAPI backend endpoint, local storage, and accessibility options.
+          Configure workstation display settings, FastAPI backend endpoint, local storage, and accessibility options.
         </p>
       </div>
 
@@ -119,11 +119,11 @@ export const SettingsPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. Analysis Display Preferences */}
+      {/* 2. Analysis Display Settings */}
       <section className="rounded-lg border border-tl-border bg-tl-panel p-5 space-y-4">
         <div>
           <h2 className="font-display text-sm font-semibold text-tl-text">
-            Analysis &amp; Region Display Preferences
+            Analysis &amp; Region Display Settings
           </h2>
           <p className="text-xs text-tl-muted mt-0.5">
             Controls client-side visual presentation only. Backend forensic heuristics and limits are governed strictly by the FastAPI engine.
@@ -174,15 +174,12 @@ export const SettingsPage: React.FC = () => {
               Reads default from <code className="font-mono text-tl-ice">VITE_API_BASE_URL</code> (development default: http://localhost:8000).
             </p>
           </div>
-          <StatusLabel
-            status={
-              backendHealth.status === 'connected'
-                ? 'Connected'
-                : backendHealth.status === 'checking'
-                  ? 'Checking'
-                  : 'Disconnected'
-            }
-          />
+          {backendHealth.status === 'connected' && (
+            <StatusLabel status="Connected" />
+          )}
+          {backendHealth.status === 'checking' && (
+            <StatusLabel status="Checking" />
+          )}
         </div>
 
         <form onSubmit={handleSaveAndTestApi} className="flex flex-col sm:flex-row gap-2.5">
@@ -237,7 +234,7 @@ export const SettingsPage: React.FC = () => {
               {realInvestigationsCount} local investigation(s) · {realEvidenceCount} evidence metadata record(s)
             </div>
             <p className="text-tl-muted">
-              Workspace preferences and local evidence metadata are cached in browser localStorage, while authenticated case records sync to Firebase Firestore. Uploaded media binaries remain in session memory only and are never written to localStorage.
+              Workspace settings and local evidence metadata are cached in browser localStorage, while authenticated case records sync to Firebase Firestore. Uploaded media binaries remain in session memory only and are never written to localStorage.
             </p>
             {hasLegacyWorkspaceData && (
               <p className="text-tl-caution">

@@ -8,7 +8,6 @@ import {
   Eye,
   EyeOff,
   ShieldAlert,
-  ShieldCheck,
 } from 'lucide-react';
 import { VISUAL_ASSETS } from '../constants/assets';
 import { useAuth } from '../context/AuthContext';
@@ -114,110 +113,67 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-tl-bg text-tl-text grid grid-cols-1 lg:grid-cols-12">
-      {/* Left Editorial Darkroom Column */}
-      <div className="hidden lg:flex lg:col-span-6 relative flex-col justify-between p-12 border-r border-tl-border bg-[#07080A] overflow-hidden">
+    <div className="relative min-h-screen flex flex-col justify-between bg-tl-bg text-tl-text overflow-x-hidden">
+      {/* 1. Full-page background image reusing the exact laboratory asset */}
+      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <SafeMediaImage
           src={VISUAL_ASSETS.heroLab}
           alt="TruthLens optical inspection workbench"
-          className="absolute inset-0 w-full h-full object-cover opacity-35"
+          className="w-full h-full object-cover object-center brightness-[0.45] contrast-[1.05]"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0E] via-[#0B0C0E]/70 to-[#0B0C0E]/55" />
-
-        <div className="relative z-10 flex items-center justify-between">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2.5 text-[#F1F2F4] hover:opacity-90 transition-opacity"
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-              className="text-tl-cyan"
-            >
-              <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.5" />
-              <circle cx="12" cy="12" r="2.75" stroke="currentColor" strokeWidth="1.5" />
-              <path
-                d="M12 1.5V5M12 19V22.5M1.5 12H5M19 12H22.5"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-            <span className="font-display text-lg font-semibold tracking-tight">TruthLens</span>
-          </Link>
-
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs text-[#9EA4B0] hover:text-[#F1F2F4] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Landing</span>
-          </Link>
-        </div>
-
-        <div className="relative z-10 space-y-6 max-w-lg">
-          <h1 className="font-display text-3xl xl:text-4xl font-semibold tracking-tight text-[#F1F2F4] leading-tight text-balance">
-            Authenticated chain of custody for every examination.
-          </h1>
-          <p className="text-sm text-[#A5ABB7] leading-relaxed">
-            Your investigator account anchors case records, review annotations, and
-            exported PDF reports—stored securely in your private cloud workspace.
-          </p>
-
-          <div className="border-t border-white/12 pt-5 space-y-2.5 text-xs text-[#A5ABB7]">
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-tl-cyan shrink-0" />
-              <span>Email & Password or Google Sign-In via Firebase Authentication</span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-tl-cyan shrink-0" />
-              <span>Owner-isolated Firestore case records with zero-trust rules</span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-tl-cyan shrink-0" />
-              <span>Local browser Web Crypto SHA-256 hashing before upload</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="relative z-10 text-xs font-mono text-[#7C828E]">
-          TruthLens Workstation · INNOVEDGE 2026
-        </div>
+        {/* Subtle dark vignette overlay for readability and contrast */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0E]/90 via-[#0B0C0E]/75 to-[#0B0C0E]/65 backdrop-blur-[3px]" />
       </div>
 
-      {/* Right Authentication Column */}
-      <div className="lg:col-span-6 flex flex-col justify-between p-6 sm:p-10 lg:p-14">
-        <div className="flex items-center justify-between lg:justify-end">
-          <Link
-            to="/"
-            className="lg:hidden inline-flex items-center gap-2 text-tl-text font-display font-semibold"
-          >
-            <span>TruthLens</span>
-          </Link>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs text-tl-muted hover:text-tl-text transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Landing Page</span>
-          </Link>
-        </div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: FORENSIC_EASE }}
-          className="w-full max-w-md mx-auto my-auto py-8 space-y-6"
+      {/* Top Navigation Header */}
+      <header className="relative z-10 w-full max-w-[1440px] mx-auto px-5 lg:px-10 h-16 flex items-center justify-between">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2.5 text-tl-text hover:opacity-90 transition-opacity"
         >
-          <div className="space-y-2">
-            <div className="text-xs text-tl-muted">Investigator Access</div>
-            <h2 className="font-display text-3xl font-semibold tracking-tight text-tl-text">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+            className="text-tl-cyan shrink-0"
+          >
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.5" />
+            <circle cx="12" cy="12" r="2.75" stroke="currentColor" strokeWidth="1.5" />
+            <path
+              d="M12 1.5V5M12 19V22.5M1.5 12H5M19 12H22.5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+          <span className="font-display text-lg font-semibold tracking-tight leading-none">TruthLens</span>
+        </Link>
+
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-xs text-tl-muted hover:text-tl-text transition-colors py-1.5 px-3 rounded-md border border-tl-border/70 bg-tl-panel/50 backdrop-blur-md"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to Landing</span>
+        </Link>
+      </header>
+
+      {/* 2. Centered Authentication Section */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:py-12">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: FORENSIC_EASE }}
+          className="w-full max-w-[460px] rounded-2xl border border-tl-border bg-tl-panel/92 backdrop-blur-xl p-6 sm:p-8 shadow-2xl shadow-black/75 space-y-6"
+        >
+          <div className="space-y-1.5 text-center">
+            <div className="text-xs font-mono uppercase tracking-wider text-tl-cyan">Investigator Access</div>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-tl-text">
               {mode === 'login' ? 'Sign in to TruthLens' : 'Create investigator account'}
             </h2>
-            <p className="text-sm text-tl-muted leading-relaxed">
+            <p className="text-xs sm:text-sm text-tl-muted leading-relaxed max-w-sm mx-auto">
               {mode === 'login'
                 ? 'Sign in with your email and password or Google account to open your forensic workspace.'
                 : 'Register your investigator profile with email and password or continue with Google.'}
@@ -228,7 +184,7 @@ export const AuthPage: React.FC = () => {
           <div
             role="tablist"
             aria-label="Authentication mode"
-            className="grid grid-cols-2 p-1 rounded-md border border-tl-border bg-tl-bg-secondary text-xs"
+            className="grid grid-cols-2 p-1 rounded-lg border border-tl-border bg-tl-bg-secondary text-xs"
           >
             <button
               type="button"
@@ -239,7 +195,7 @@ export const AuthPage: React.FC = () => {
                 setResetNotice(null);
                 clearAuthError();
               }}
-              className={`py-2 rounded font-medium transition-colors ${
+              className={`py-2 rounded-md font-medium transition-colors ${
                 mode === 'login'
                   ? 'bg-tl-panel text-tl-text shadow-xs'
                   : 'text-tl-muted hover:text-tl-text'
@@ -256,7 +212,7 @@ export const AuthPage: React.FC = () => {
                 setResetNotice(null);
                 clearAuthError();
               }}
-              className={`py-2 rounded font-medium transition-colors ${
+              className={`py-2 rounded-md font-medium transition-colors ${
                 mode === 'signup'
                   ? 'bg-tl-panel text-tl-text shadow-xs'
                   : 'text-tl-muted hover:text-tl-text'
@@ -449,7 +405,7 @@ export const AuthPage: React.FC = () => {
               disabled={signingIn}
               whileHover={{ y: -1 }}
               whileTap={{ scale: 0.985 }}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-md bg-tl-text text-tl-bg text-sm font-semibold hover:opacity-90 disabled:opacity-55 transition-opacity"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-tl-text text-tl-bg text-sm font-semibold hover:opacity-90 disabled:opacity-55 shadow-md shadow-black/20 transition-all cursor-pointer"
             >
               <span>
                 {signingIn
@@ -478,7 +434,7 @@ export const AuthPage: React.FC = () => {
             onClick={handleGoogleContinue}
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.985 }}
-            className="w-full inline-flex items-center justify-center gap-3 px-4 py-2.5 rounded-md border border-tl-border bg-tl-panel text-tl-text text-sm font-medium hover:border-tl-border-strong disabled:opacity-55 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-3 px-4 py-2.5 rounded-lg border border-tl-border bg-tl-panel/80 text-tl-text text-sm font-medium hover:border-tl-border-strong hover:bg-tl-panel disabled:opacity-55 transition-all cursor-pointer"
           >
             {/* Google G mark */}
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
@@ -501,17 +457,8 @@ export const AuthPage: React.FC = () => {
             </svg>
             <span>{mode === 'login' ? 'Continue with Google' : 'Sign Up with Google'}</span>
           </motion.button>
-
-          <p className="text-xs text-tl-muted leading-relaxed">
-            Secured by Firebase Authentication. Only authenticated account owners can read or
-            write private case records in their cloud workspace.
-          </p>
         </motion.div>
-
-        <div className="text-[11px] text-tl-muted text-center lg:text-left">
-          TruthLens provides analytical indicators and limitations, never automated verdicts.
-        </div>
-      </div>
+      </main>
     </div>
   );
 };

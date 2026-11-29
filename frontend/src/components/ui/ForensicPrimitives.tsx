@@ -34,6 +34,10 @@ export const StatusLabel: React.FC<{
     | 'Local Tool';
   className?: string;
 }> = ({ status, className = '' }) => {
+  if (status === 'Disconnected') {
+    return null;
+  }
+
   const toneMap: Record<string, { color: string; glyph: string }> = {
     Operational: { color: 'text-tl-success', glyph: '●' },
     Analyzed: { color: 'text-tl-success', glyph: '●' },

@@ -2,10 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
-  Activity,
-  ArrowUpRight,
   AudioWaveform,
-  BookOpen,
   ChevronDown,
   Columns2,
   Command,
@@ -32,7 +29,7 @@ import { useForensic } from '../context/ForensicContext';
 import { FORENSIC_EASE } from '../components/ui/MotionPrimitives';
 import { ConfirmModal, StatusLabel } from '../components/ui/ForensicPrimitives';
 
-type PrimarySection = 'home' | 'labs' | 'cases' | 'records' | 'system';
+type PrimarySection = 'home' | 'labs' | 'cases' | 'vault' | 'reports' | 'system';
 
 interface RouteDestination {
   label: string;
@@ -132,41 +129,25 @@ const ALL_DESTINATIONS: RouteDestination[] = [
     label: 'Evidence Vault',
     shortLabel: 'Evidence Vault',
     to: '/vault',
-    section: 'records',
+    section: 'vault',
     icon: HardDrive,
-    keywords: 'vault repository files sha256 hashes',
+    keywords: 'evidence vault repository files sha256 hashes custody storage records',
   },
   {
-    label: 'Forensic Report Studio',
+    label: 'Report Studio',
     shortLabel: 'Report Studio',
     to: '/reports',
-    section: 'records',
+    section: 'reports',
     icon: FileText,
-    keywords: 'report pdf json export dossier',
+    keywords: 'forensic report studio pdf json export dossier findings reports',
   },
   {
-    label: 'Methodology & Limitations',
-    shortLabel: 'Methodology',
-    to: '/methodology',
-    section: 'system',
-    icon: BookOpen,
-    keywords: 'methodology science domains limitations documentation',
-  },
-  {
-    label: 'Engine Status',
-    shortLabel: 'Engine Status',
-    to: '/system-status',
-    section: 'system',
-    icon: Activity,
-    keywords: 'system status health fastapi backend api',
-  },
-  {
-    label: 'Preferences',
-    shortLabel: 'Preferences',
+    label: 'Settings',
+    shortLabel: 'Settings',
     to: '/settings',
     section: 'system',
     icon: Settings,
-    keywords: 'settings theme api url storage accessibility',
+    keywords: 'settings theme api url storage accessibility preferences',
   },
 ];
 
@@ -178,8 +159,8 @@ const PRIMARY_NAV: Array<{
   { id: 'home', label: 'Home', to: '/home' },
   { id: 'labs', label: 'Forensic Labs', to: '/image-forensics' },
   { id: 'cases', label: 'Cases', to: '/workspace' },
-  { id: 'records', label: 'Vault & Reports', to: '/vault' },
-  { id: 'system', label: 'Methodology', to: '/methodology' },
+  { id: 'vault', label: 'Evidence Vault', to: '/vault' },
+  { id: 'reports', label: 'Report Studio', to: '/reports' },
 ];
 
 function getActiveSection(pathname: string): PrimarySection {
@@ -201,8 +182,11 @@ function getActiveSection(pathname: string): PrimarySection {
   ) {
     return 'cases';
   }
-  if (pathname.startsWith('/vault') || pathname.startsWith('/reports')) {
-    return 'records';
+  if (pathname.startsWith('/vault')) {
+    return 'vault';
+  }
+  if (pathname.startsWith('/reports')) {
+    return 'reports';
   }
   return 'system';
 }
@@ -268,10 +252,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
   };
 
   const subNavItems = useMemo(() => {
-    if (activeSection === 'home') return [];
-    if (activeSection === 'cases' || activeSection === 'records') {
-      return ALL_DESTINATIONS.filter((d) => d.section === 'cases' || d.section === 'records');
-    }
+    if (activeSection === 'home' || activeSection === 'vault' || activeSection === 'reports') return [];
     return ALL_DESTINATIONS.filter((d) => d.section === activeSection);
   }, [activeSection]);
 
@@ -280,7 +261,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
       ? 'Connected'
       : backendHealth.status === 'checking'
         ? 'Checking'
-        : 'Disconnected';
+        : null;
 
   // Global Cmd/Ctrl + K Command Palette shortcut & Escape handlers
   useEffect(() => {
@@ -354,14 +335,6 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
       )
       .slice(0, 4);
   }, [commandQuery, evidence]);
-
-  const handlePrimaryCta = () => {
-    if (location.pathname.startsWith('/image-forensics')) {
-      navigate('/new-investigation');
-    } else {
-      navigate('/image-forensics');
-    }
-  };
 
   const toggleTheme = () => {
     updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' });
@@ -460,21 +433,8 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
               })}
             </nav>
 
-            {/* Zone 3: Primary Action + Profile Menu (+ Mobile Menu Button) */}
+            {/* Zone 3: Profile Menu (+ Mobile Menu Button) */}
             <div className="flex items-center gap-2.5 shrink-0">
-              <motion.button
-                type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={handlePrimaryCta}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-tl-text text-tl-bg text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
-              >
-                <span>
-                  {location.pathname.startsWith('/image-forensics') ? 'New Case' : 'Inspect Image'}
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </motion.button>
-
               {/* Profile / Avatar Dropdown Menu */}
               <div ref={profileMenuRef} className="relative hidden md:block">
                 <button
@@ -549,7 +509,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
                           className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-tl-text hover:bg-tl-elevated transition-colors text-left"
                         >
                           <Settings className="w-3.5 h-3.5 text-tl-muted shrink-0" />
-                          <span>Preferences</span>
+                          <span>Settings</span>
                         </button>
                         <button
                           type="button"
@@ -642,31 +602,34 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
 
                 {/* Quiet utility controls inside inner workspaces */}
                 <div className="hidden lg:flex items-center gap-4 text-xs shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setDemoMode(!demoMode)}
-                    className={`font-mono text-[11px] transition-colors whitespace-nowrap ${
-                      demoMode ? 'text-tl-caution' : 'text-tl-muted hover:text-tl-text'
-                    }`}
-                  >
-                    {demoMode ? 'Demo Fixtures: On' : 'Mode: Live'}
-                  </button>
-                  <span className="text-tl-border" aria-hidden="true">|</span>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/system-status')}
-                    className="hover:opacity-80 transition-opacity whitespace-nowrap"
-                  >
-                    <StatusLabel status={backendLabel} />
-                  </button>
-                  <span className="text-tl-border" aria-hidden="true">|</span>
+                  {demoMode && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setDemoMode(false)}
+                        className="font-mono text-[11px] transition-colors whitespace-nowrap text-tl-caution hover:text-tl-caution/80"
+                      >
+                        Demo Fixtures: On
+                      </button>
+                      <span className="text-tl-border" aria-hidden="true">|</span>
+                    </>
+                  )}
+                  {backendLabel && (
+                    <>
+                      <span className="whitespace-nowrap">
+                        <StatusLabel status={backendLabel} />
+                      </span>
+                      <span className="text-tl-border" aria-hidden="true">|</span>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => setCommandOpen(true)}
+                    aria-label="Search destination or open command palette (⌘K)"
                     className="inline-flex items-center gap-1.5 text-[11px] font-mono text-tl-muted hover:text-tl-text transition-colors whitespace-nowrap"
                   >
                     <Search className="w-3 h-3" />
-                    <span>Jump</span>
+                    <span>Search</span>
                     <kbd className="px-1 py-0.5 rounded border border-tl-border bg-tl-panel text-[10px]">
                       ⌘K
                     </kbd>
@@ -714,11 +677,10 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
                   {(
                     [
                       ['Forensic Labs', ALL_DESTINATIONS.filter((d) => d.section === 'labs')],
+                      ['Cases', ALL_DESTINATIONS.filter((d) => d.section === 'cases')],
                       [
-                        'Cases & Records',
-                        ALL_DESTINATIONS.filter(
-                          (d) => d.section === 'cases' || d.section === 'records'
-                        ),
+                        'Evidence & Reports',
+                        ALL_DESTINATIONS.filter((d) => d.section === 'vault' || d.section === 'reports'),
                       ],
                       ['Documentation & System', ALL_DESTINATIONS.filter((d) => d.section === 'system')],
                     ] as const
@@ -826,7 +788,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
         <main
           className={`flex-1 w-full max-w-[1440px] mx-auto ${
             isHome
-              ? 'px-5 lg:px-10 py-8 lg:py-12'
+              ? 'px-4 sm:px-6 lg:px-8 py-0'
               : settings.compactMode
                 ? 'px-4 lg:px-8 py-4 lg:py-6'
                 : 'px-5 lg:px-10 py-6 lg:py-8'
@@ -844,37 +806,13 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
 
         {/* Quiet Editorial Footer */}
         <footer className="border-t border-tl-border mt-auto">
-          <div className="max-w-[1440px] mx-auto px-5 lg:px-10 py-7 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs text-tl-muted">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-display font-semibold text-sm text-tl-text">TruthLens</span>
-              <span aria-hidden="true">·</span>
-              <span>{profile?.displayName || user?.email || 'Investigator Session'}</span>
-              {profile?.organization && (
-                <>
-                  <span aria-hidden="true" className="hidden sm:inline">·</span>
-                  <span className="hidden sm:inline">{profile.organization}</span>
-                </>
-              )}
-            </div>
-
+          <div className="max-w-[1440px] mx-auto px-5 lg:px-10 py-7 flex items-center justify-end text-xs text-tl-muted">
             <div className="flex flex-wrap items-center gap-5">
               <NavLink to="/image-forensics" className="hover:text-tl-text transition-colors">
                 Image Lab
               </NavLink>
-              <NavLink to="/vault" className="hover:text-tl-text transition-colors">
-                Evidence Vault
-              </NavLink>
-              <NavLink to="/reports" className="hover:text-tl-text transition-colors">
-                Reports
-              </NavLink>
-              <NavLink to="/methodology" className="hover:text-tl-text transition-colors">
-                Methodology
-              </NavLink>
-              <NavLink to="/system-status" className="hover:text-tl-text transition-colors">
-                Engine Status
-              </NavLink>
               <NavLink to="/settings" className="hover:text-tl-text transition-colors">
-                Preferences
+                Settings
               </NavLink>
               <button
                 type="button"
@@ -897,9 +835,10 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
+                aria-label="Search destination or open command palette (⌘K)"
                 className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] hover:text-tl-text transition-colors"
               >
-                <span>Quick Jump</span>
+                <span>Search</span>
                 <kbd className="px-1.5 py-0.5 rounded border border-tl-border bg-tl-bg-secondary text-[10px]">
                   ⌘K
                 </kbd>

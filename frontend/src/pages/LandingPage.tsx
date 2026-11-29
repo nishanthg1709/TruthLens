@@ -136,70 +136,56 @@ export const LandingPage: React.FC = () => {
       {/* Main Editorial Landing Flow */}
       <main id="top" className="flex-1 w-full max-w-[1440px] mx-auto px-5 lg:px-10">
         {/* HERO SECTION */}
-        <section className="py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-stretch">
+        <section className="relative py-16 sm:py-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+          {/* Subtle atmospheric optical radiance */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-x-10 -top-16 h-80 opacity-40 overflow-hidden"
+          >
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,var(--tl-cyan),transparent_70%)] opacity-10" />
+            <div className="absolute inset-0 bg-[linear-gradient(to_right,var(--tl-border)_1px,transparent_1px),linear-gradient(to_bottom,var(--tl-border)_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_30%,#000_60%,transparent_100%)] opacity-25" />
+          </div>
+
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: FORENSIC_EASE }}
-            className="lg:col-span-6 flex flex-col justify-between gap-10"
+            className="lg:col-span-6 flex flex-col justify-center space-y-7 z-10"
           >
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-tl-muted">
-                <span>Multimodal Digital Forensics</span>
-                <span aria-hidden="true">·</span>
-                <span>Explainable Evidence Protocol</span>
-                <span aria-hidden="true">·</span>
-                <span>INNOVEDGE 2026</span>
-              </div>
-
+            <div className="space-y-5">
               <h1
-                className="font-display font-semibold tracking-[-0.025em] text-tl-text leading-[1.04] text-balance"
-                style={{ fontSize: 'clamp(2.5rem, 4.6vw, 4.1rem)' }}
+                className="font-display font-semibold tracking-[-0.03em] text-tl-text leading-[1.06] text-balance"
+                style={{ fontSize: 'clamp(2.75rem, 4.8vw, 4.25rem)' }}
               >
                 See beyond the image. Verify what is real.
               </h1>
 
-              <p className="text-base text-tl-muted leading-relaxed max-w-xl">
+              <p className="text-base sm:text-lg text-tl-muted leading-relaxed max-w-xl font-normal">
                 TruthLens is an optical and contextual forensic workstation for journalists,
                 researchers, and digital investigators. Inspect EXIF provenance, compression
                 residuals, noise variance, frequency spectra, and cross-modal evidence inside a
                 single verifiable chain of custody.
               </p>
-
-              <div className="flex flex-wrap items-center gap-3.5 pt-2">
-                <motion.button
-                  type="button"
-                  whileHover={{ y: -1 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => navigate(enterDestination)}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-md bg-tl-text text-tl-bg text-sm font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
-                >
-                  <span>{user ? 'Enter Forensic Workspace' : 'Sign In & Launch Workspace'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </motion.button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/auth?mode=signup')}
-                  className="inline-flex items-center gap-1.5 px-4 py-3 rounded-md border border-tl-border text-sm font-medium text-tl-text hover:border-tl-muted transition-colors whitespace-nowrap"
-                >
-                  <span>Create Investigator Account</span>
-                </button>
-              </div>
             </div>
 
-            <div className="border-t border-tl-border pt-6 grid grid-cols-3 gap-4 text-xs">
-              <div>
-                <div className="font-mono text-lg font-semibold text-tl-text tabular-nums">4 + 1</div>
-                <div className="text-tl-muted mt-0.5">Independent signal domains + 4×4 spatial grid</div>
-              </div>
-              <div>
-                <div className="font-mono text-lg font-semibold text-tl-text tabular-nums">SHA-256</div>
-                <div className="text-tl-muted mt-0.5">Local cryptographic intake before upload</div>
-              </div>
-              <div>
-                <div className="font-mono text-lg font-semibold text-tl-text tabular-nums">15-Section</div>
-                <div className="text-tl-muted mt-0.5">Explainable PDF &amp; JSON forensic dossiers</div>
-              </div>
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <motion.button
+                type="button"
+                whileHover={{ y: -1, scale: 1.01 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => navigate(enterDestination)}
+                className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-lg bg-tl-text text-tl-bg text-sm font-semibold hover:opacity-95 shadow-lg shadow-black/20 hover:shadow-xl transition-all whitespace-nowrap"
+              >
+                <span>{user ? 'Enter Forensic Workspace' : 'Sign In & Launch Workspace'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </motion.button>
+              <button
+                type="button"
+                onClick={() => navigate('/auth?mode=signup')}
+                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-lg border border-tl-border bg-tl-panel/30 backdrop-blur-sm text-sm font-medium text-tl-text hover:border-tl-border-strong hover:bg-tl-panel/60 shadow-sm transition-all whitespace-nowrap"
+              >
+                <span>Create Investigator Account</span>
+              </button>
             </div>
           </motion.div>
 
@@ -208,7 +194,7 @@ export const LandingPage: React.FC = () => {
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: 0.08, ease: FORENSIC_EASE }}
-            className="lg:col-span-6 flex flex-col justify-between gap-3"
+            className="lg:col-span-6 flex flex-col justify-center gap-3.5 z-10"
           >
             <div
               ref={stageRef}
@@ -223,7 +209,7 @@ export const LandingPage: React.FC = () => {
                 if (dragging) updateSplit(e.clientX);
               }}
               onPointerUp={() => setDragging(false)}
-              className="relative flex-1 min-h-[360px] lg:min-h-[460px] rounded-lg border border-tl-border bg-[#07080A] overflow-hidden select-none cursor-crosshair"
+              className="relative w-full h-[400px] sm:h-[440px] lg:h-[480px] rounded-xl border border-tl-border bg-[#07080A] shadow-2xl shadow-black/50 ring-1 ring-white/10 overflow-hidden select-none cursor-crosshair"
             >
               {/* Right Layer: Luminance Residual & 4x4 Grid */}
               <div className="absolute inset-0">
@@ -280,50 +266,74 @@ export const LandingPage: React.FC = () => {
                 />
               </div>
 
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/70 to-transparent" />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 to-transparent" />
+              {/* Top & Bottom Ambient Vignettes */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/75 to-transparent" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 to-transparent" />
 
-              <div className="pointer-events-none absolute top-3.5 left-4 right-4 flex items-center justify-between text-[11px] font-mono text-white/85">
-                <span>ORIGINAL CAPTURE</span>
-                <span>4×4 LUMINANCE GRID</span>
+              {/* Reticle Corner Brackets */}
+              <div aria-hidden="true" className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-white/40" />
+              <div aria-hidden="true" className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-white/40" />
+              <div aria-hidden="true" className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-white/40" />
+              <div aria-hidden="true" className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r border-white/40" />
+
+              {/* Top Status Labels */}
+              <div className="pointer-events-none absolute top-3.5 left-4 right-4 flex items-center justify-between text-[10px] font-mono tracking-wider text-white/90">
+                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/15">
+                  ORIGINAL CAPTURE
+                </span>
+                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/15">
+                  4×4 LUMINANCE GRID
+                </span>
               </div>
 
+              {/* Interactive Split Divider */}
               <div
                 style={{ left: `${splitPct}%` }}
                 className="pointer-events-none absolute inset-y-0 -translate-x-1/2 flex items-center justify-center"
               >
-                <div className="w-px h-full bg-white/80" />
-                <div className="absolute w-8 h-8 rounded-full bg-[#0B0C0E]/90 border border-white/60 text-white flex items-center justify-center shadow-lg">
-                  <MoveHorizontal className="w-3.5 h-3.5" />
+                <div className="w-px h-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.4)]" />
+                <div className="absolute w-8 h-8 rounded-full bg-[#0B0C0E]/95 border border-white/70 text-white flex items-center justify-center shadow-xl shadow-black/80 ring-2 ring-white/15 backdrop-blur-sm">
+                  <MoveHorizontal className="w-3.5 h-3.5 text-white" />
                 </div>
               </div>
 
-              <div className="pointer-events-none absolute bottom-3.5 left-4 right-4 flex items-center justify-between text-[11px] font-mono text-white/85 tabular-nums">
-                <span>
-                  X:{String(coords.x).padStart(4, '0')} · Y:{String(coords.y).padStart(4, '0')} ·{' '}
-                  {coords.cell}
+              {/* Bottom Readout */}
+              <div className="pointer-events-none absolute bottom-3.5 left-4 right-4 flex items-center justify-between text-[10px] font-mono tracking-wider text-white/90 tabular-nums">
+                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/15">
+                  X:{String(coords.x).padStart(4, '0')} · Y:{String(coords.y).padStart(4, '0')} · {coords.cell}
                 </span>
-                <span>DRAG TO INSPECT</span>
+                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/15">
+                  DRAG TO INSPECT
+                </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-xs text-tl-muted">
-              <span>Interactive optical inspection preview · Sample fixture</span>
-              <input
-                type="range"
-                min={8}
-                max={92}
-                value={Math.round(splitPct)}
-                onChange={(e) => setSplitPct(Number(e.target.value))}
-                aria-label="Move optical inspection split divider"
-                className="w-28 accent-tl-cyan cursor-pointer"
-              />
+            {/* Stage Sub-bar */}
+            <div className="flex items-center justify-between gap-3 text-xs text-tl-muted px-1">
+              <span className="font-mono text-[11px] tracking-tight">Interactive optical inspection preview · Sample fixture</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[10px] text-tl-muted tabular-nums">{Math.round(splitPct)}%</span>
+                <input
+                  type="range"
+                  min={8}
+                  max={92}
+                  value={Math.round(splitPct)}
+                  onChange={(e) => setSplitPct(Number(e.target.value))}
+                  aria-label="Move optical inspection split divider"
+                  className="w-24 accent-tl-cyan cursor-pointer"
+                />
+              </div>
             </div>
           </motion.div>
         </section>
 
+        {/* Transition hairline to Capabilities */}
+        <div className="relative border-t border-tl-border">
+          <div className="absolute left-1/2 -top-px -translate-x-1/2 w-28 h-px bg-gradient-to-r from-transparent via-tl-cyan to-transparent" />
+        </div>
+
         {/* CAPABILITIES SECTION */}
-        <section id="capabilities" className="border-t border-tl-border py-16 lg:py-20">
+        <section id="capabilities" className="py-16 lg:py-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
             <div className="lg:col-span-5 space-y-4">
               <div className="text-xs text-tl-muted">Capabilities</div>

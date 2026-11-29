@@ -45,12 +45,6 @@ const EvidenceVaultPage = lazy(() =>
 const ReportsPage = lazy(() =>
   import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
 );
-const MethodologyPage = lazy(() =>
-  import('./pages/MethodologyPage').then((m) => ({ default: m.MethodologyPage }))
-);
-const SystemStatusPage = lazy(() =>
-  import('./pages/SystemStatusPage').then((m) => ({ default: m.SystemStatusPage }))
-);
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -107,8 +101,6 @@ const ProtectedWorkspaceRoutes: React.FC = () => (
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/vault" element={<EvidenceVaultPage />} />
           <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/methodology" element={<MethodologyPage />} />
-          <Route path="/system-status" element={<SystemStatusPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>
