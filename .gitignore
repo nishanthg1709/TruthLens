@@ -9,3 +9,7 @@ build/
 __pycache__/
 *.pyc
 .pytest_cache/
+backend/serviceAccountKey.json
+TruthLens_DeepLearning_Report.pdf
+TruthLens_Project_Report.pdf
+frontend/src.backup-*/

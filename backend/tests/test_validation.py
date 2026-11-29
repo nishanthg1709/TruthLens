@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from PIL import Image
 
@@ -113,3 +115,142 @@ def test_svg_rejected() -> None:
             filename="image.svg",
             declared_content_type="image/svg+xml",
         )
+
+def test_recognized_but_unsupported_image_format_is_rejected_before_decode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = make_image_bytes(fmt="TIFF", size=(10, 10))
+    decode_called = False
+
+    def forbidden_decode(_image: Image.Image) -> None:
+        nonlocal decode_called
+        decode_called = True
+        raise AssertionError("unsupported image format must be rejected before decoding")
+
+    monkeypatch.setattr(Image.Image, "load", forbidden_decode)
+    with pytest.raises(ValidationFailedError) as exc_info:
+        validate_image(data, filename="unsupported.tiff")
+    assert exc_info.value.code == "unsupported_format"
+    assert not decode_called
+
+
+def test_unsupported_image_resource_is_closed_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = make_image_bytes(fmt="TIFF", size=(10, 10))
+    original_close = Image.Image.close
+    closed = False
+
+    def tracked_close(image: Image.Image) -> None:
+        nonlocal closed
+        closed = True
+        original_close(image)
+
+    monkeypatch.setattr(Image.Image, "close", tracked_close)
+    with pytest.raises(ValidationFailedError) as exc_info:
+        validate_image(data)
+
+    assert exc_info.value.code == "unsupported_format"
+    assert closed
+
+
+def test_decode_failure_closes_image_resource(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = make_image_bytes(fmt="PNG", size=(10, 10))
+    original_close = Image.Image.close
+    closed = False
+
+    def tracked_close(image: Image.Image) -> None:
+        nonlocal closed
+        closed = True
+        original_close(image)
+
+    def failed_decode(_image: Image.Image) -> None:
+        raise OSError("controlled decode failure")
+
+    monkeypatch.setattr(Image.Image, "close", tracked_close)
+    monkeypatch.setattr(Image.Image, "load", failed_decode)
+    with pytest.raises(ValidationFailedError) as exc_info:
+        validate_image(data)
+
+    assert exc_info.value.code == "corrupt_image"
+    assert closed
+
+
+def test_dimensions_are_checked_before_pillow_full_decode(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = make_image_bytes(fmt="PNG", size=(10, 10))
+    settings = Settings(max_image_dimension=10, max_pixel_count=99)
+
+    def forbidden_decode(_image: Image.Image) -> None:
+        raise AssertionError("full image decode must follow the configured pixel-count check")
+
+    monkeypatch.setattr(Image.Image, "load", forbidden_decode)
+    with pytest.raises(ValidationFailedError) as exc_info:
+        validate_image(data, settings=settings)
+    assert exc_info.value.code == "pixel_limit"
+
+
+def test_pillow_decompression_bomb_errors_are_normalized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.utils import image_io
+
+    def bomb(_data):
+        raise Image.DecompressionBombError("sensitive decoder detail")
+
+    monkeypatch.setattr(image_io.Image, "open", bomb)
+    with pytest.raises(ValidationFailedError) as exc_info:
+        validate_image(b"not decoded")
+    assert exc_info.value.code == "decompression_bomb"
+    assert "sensitive decoder detail" not in str(exc_info.value)
+
+
+def test_decompression_bomb_during_decode_closes_image_resource(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = make_image_bytes(fmt="PNG", size=(10, 10))
+    original_close = Image.Image.close
+    closed = False
+
+    def tracked_close(image: Image.Image) -> None:
+        nonlocal closed
+        closed = True
+        original_close(image)
+
+    def bomb_decode(_image: Image.Image) -> None:
+        raise Image.DecompressionBombError("controlled decoder failure")
+
+    monkeypatch.setattr(Image.Image, "close", tracked_close)
+    monkeypatch.setattr(Image.Image, "load", bomb_decode)
+    with pytest.raises(ValidationFailedError) as exc_info:
+        validate_image(data)
+
+    assert exc_info.value.code == "decompression_bomb"
+    assert closed
+
+
+def test_pillow_global_pixel_limit_is_not_modified_per_request() -> None:
+    original_limit = Image.MAX_IMAGE_PIXELS
+    data = make_image_bytes(fmt="PNG", size=(20, 20))
+    validate_image(data)
+    assert Image.MAX_IMAGE_PIXELS == original_limit
+
+
+def test_concurrent_validation_uses_request_local_pixel_limits() -> None:
+    image = make_image_bytes(fmt="PNG", size=(20, 20))
+    allowed_settings = Settings(max_image_dimension=100, max_pixel_count=1000)
+    restricted_settings = Settings(max_image_dimension=100, max_pixel_count=300)
+
+    def validate(settings: Settings) -> str:
+        try:
+            validate_image(image, settings=settings)
+            return "accepted"
+        except ValidationFailedError as error:
+            return error.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        allowed = pool.submit(validate, allowed_settings)
+        restricted = pool.submit(validate, restricted_settings)
+        assert allowed.result() == "accepted"
+        assert restricted.result() == "pixel_limit"

@@ -43,7 +43,7 @@ export interface RegionObservation {
   row: number;
   col: number;
   flagged: boolean;
-  reviewLevel: 'Nominal' | 'Elevated' | 'Requires Review';
+  reviewLevel: 'Nominal' | 'Elevated' | 'Requires Review' | 'Unavailable';
   deviationIndex?: number;
   neighborContrast?: number;
   signals: string[];
@@ -55,11 +55,19 @@ export interface DomainObservationBlock {
   domainKey: 'metadata' | 'compression' | 'noise' | 'frequency' | 'spatial';
   title: string;
   isIndependentDomain: boolean;
-  status: 'Available' | 'Limited' | 'Not Available';
+  status: 'Available' | 'Limited' | 'Inconclusive' | 'Not Available' | 'Failed';
   indicatorCount: number;
   summary: string;
   observations: string[];
   technicalValues: Record<string, string | number | boolean | null>;
+  limitations: string[];
+}
+
+export interface SynthesisObservation {
+  status: DomainObservationBlock['status'];
+  relationship: string | null;
+  summary: string | null;
+  keyObservations: string[];
   limitations: string[];
 }
 
@@ -71,7 +79,7 @@ export interface FrequencySpectrumPoint {
 
 export interface AIModelStatus {
   available: boolean;
-  status: 'available' | 'unavailable' | 'failed';
+  status: 'available' | 'unavailable' | 'failed' | 'unknown';
   modelName?: string | null;
   message: string;
   warning?: string | null;
@@ -84,8 +92,10 @@ export interface ImageForensicResult {
   engineVersion: string;
   source: 'backend_api' | 'demo_fixture';
   completionStatus: 'Completed' | 'Partial';
+  assessmentStatus?: 'INCOMPLETE' | 'INCONCLUSIVE' | 'COMPLETE';
   independentDomainsAvailable: number;
   regionsRequiringReview: number;
+  regionsAnalyzed?: number;
   evidenceStrengthDescriptor: string;
   summaryObservations: string[];
   limitations: string[];
@@ -94,6 +104,7 @@ export interface ImageForensicResult {
   sanitizedMetadata: Record<string, string | number>;
   gpsStrippedNotice: boolean;
   domains: DomainObservationBlock[];
+  synthesis?: SynthesisObservation;
   regions: RegionObservation[];
   frequencyProfile: FrequencySpectrumPoint[];
   modelStatus?: AIModelStatus;
@@ -166,6 +177,13 @@ export interface ActivityFeedItem {
 
 export interface BackendHealthState {
   status: 'checking' | 'connected' | 'disconnected';
+  analysisEndpointStatus:
+    | 'checking'
+    | 'available'
+    | 'partial'
+    | 'unavailable'
+    | 'unreachable'
+    | 'unknown';
   apiBaseUrl: string;
   lastCheckedAt: string | null;
   lastSuccessAt: string | null;
@@ -178,6 +196,7 @@ export interface BackendHealthState {
     maxMegapixels: number;
   };
   errorMessage: string | null;
+  analysisEndpointError: string | null;
   endpointsConfirmed: {
     health: boolean;
     analyze: boolean;

@@ -68,7 +68,7 @@ const PageSkeleton: React.FC = () => (
 );
 
 const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, authReady } = useAuth();
+  const { user, emailVerified, authReady } = useAuth();
   const location = useLocation();
 
   if (!authReady) {
@@ -82,7 +82,7 @@ const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     );
   }
 
-  if (!user) {
+  if (!user || !emailVerified) {
     return <Navigate to="/auth" state={{ from: location }} replace />;
   }
 

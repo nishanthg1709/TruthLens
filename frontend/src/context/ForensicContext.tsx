@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
@@ -31,6 +31,16 @@ import {
   ToastMessage,
 } from '../types/forensics';
 import { generateId } from '../utils/cryptoAndValidation';
+import {
+  isWorkspaceScopeReady,
+  mergeRecordsById,
+  readScopedWorkspace,
+  readWorkspaceValue,
+  removeScopedWorkspaceKeys,
+  reportStorageFailureOnce,
+  scopedWorkspaceKey,
+  writeWorkspaceValue,
+} from './workspaceStorage';
 
 const STORAGE_KEYS = {
   INVESTIGATIONS: 'truthlens_investigations_v1',
@@ -101,6 +111,9 @@ interface ForensicContextValue {
   settings: AppSettings;
   updateSettings: (partial: Partial<AppSettings>) => void;
   clearLocalWorkspaceData: () => void;
+  hasLegacyWorkspaceData: boolean;
+  recoverLegacyWorkspaceData: () => boolean;
+  storageWarning: string | null;
 
   // Global search & notifications
   globalSearchQuery: string;
@@ -112,22 +125,18 @@ interface ForensicContextValue {
 
 const ForensicContext = createContext<ForensicContextValue | null>(null);
 
-function safeReadStorage<T>(key: string, fallback: T): T {
+function safeReadStorage<T>(key: string, fallback: T): { value: T; success: boolean } {
   try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    return readWorkspaceValue(window.localStorage, key, fallback);
   } catch {
-    return fallback;
+    return { value: fallback, success: false };
   }
 }
 
-function safeWriteStorage(key: string, value: unknown): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Quota or storage unavailable — fail gracefully without crashing
-  }
+function safeWriteStorage(key: string, value: unknown): boolean {
+  const success = writeWorkspaceValue(window.localStorage, key, value);
+  if (!success) console.warn('Local storage write failed.');
+  return success;
 }
 
 const ALLOWED_CATEGORIES: Investigation['category'][] = [
@@ -144,28 +153,32 @@ function clampStr(val: string, maxLen: number): string {
 }
 
 export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, profile, authReady } = useAuth();
+  const { user, profile, emailVerified, authReady } = useAuth();
+  const storageScope = user?.uid ?? 'local';
+  const activeStorageScope = useRef(storageScope);
+  activeStorageScope.current = storageScope;
+  const [hydratedScope, setHydratedScope] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const storageFailureReported = useRef(false);
 
-  const [settings, setSettings] = useState<AppSettings>(() => ({
-    ...DEFAULT_SETTINGS,
-    ...safeReadStorage<Partial<AppSettings>>(STORAGE_KEYS.SETTINGS, {}),
-  }));
-
-  const [demoMode, setDemoModeState] = useState<boolean>(() =>
+  const [initialSettingsRead] = useState(() =>
+    safeReadStorage<Partial<AppSettings>>(STORAGE_KEYS.SETTINGS, {})
+  );
+  const [initialDemoModeRead] = useState(() =>
     safeReadStorage<boolean>(STORAGE_KEYS.DEMO_MODE, true)
   );
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...initialSettingsRead.value,
+  }));
 
-  const [realInvestigations, setRealInvestigations] = useState<Investigation[]>(() =>
-    safeReadStorage<Investigation[]>(STORAGE_KEYS.INVESTIGATIONS, [])
-  );
+  const [demoMode, setDemoModeState] = useState<boolean>(initialDemoModeRead.value);
 
-  const [realEvidence, setRealEvidence] = useState<EvidenceItem[]>(() =>
-    safeReadStorage<EvidenceItem[]>(STORAGE_KEYS.EVIDENCE, [])
-  );
+  const [realInvestigations, setRealInvestigations] = useState<Investigation[]>([]);
 
-  const [realActivity, setRealActivity] = useState<ActivityFeedItem[]>(() =>
-    safeReadStorage<ActivityFeedItem[]>(STORAGE_KEYS.ACTIVITY, [])
-  );
+  const [realEvidence, setRealEvidence] = useState<EvidenceItem[]>([]);
+
+  const [realActivity, setRealActivity] = useState<ActivityFeedItem[]>([]);
 
   const [sessionFiles, setSessionFiles] = useState<Record<string, File>>({});
   const [activeInvestigationId, setActiveInvestigationId] = useState<string | null>(null);
@@ -175,6 +188,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const [backendHealth, setBackendHealth] = useState<BackendHealthState>({
     status: 'checking',
+    analysisEndpointStatus: 'checking',
     apiBaseUrl: settings.apiBaseUrl,
     lastCheckedAt: null,
     lastSuccessAt: null,
@@ -187,6 +201,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       maxMegapixels: BACKEND_LIMITS.MAX_MEGAPIXELS,
     },
     errorMessage: null,
+    analysisEndpointError: null,
     endpointsConfirmed: { health: false, analyze: false },
   });
 
@@ -201,6 +216,51 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const reportStorageFailure = useCallback(
+    (operation: 'read' | 'write' | 'cleanup') => {
+      const message =
+        operation === 'read'
+          ? 'Local workspace data could not be read from this browser.'
+          : operation === 'cleanup'
+            ? 'Some local workspace data could not be removed from this browser.'
+            : 'Local workspace changes are in memory but could not be saved to this browser.';
+      reportStorageFailureOnce(
+        storageFailureReported,
+        message,
+        setStorageWarning,
+        (warning) => pushToast({
+          title: 'Local Storage Unavailable',
+          description: warning,
+          tone: 'alert',
+        })
+      );
+    },
+    [pushToast]
+  );
+
+  useEffect(() => {
+    if (!initialSettingsRead.success || !initialDemoModeRead.success) {
+      reportStorageFailure('read');
+    }
+  }, [initialDemoModeRead.success, initialSettingsRead.success, reportStorageFailure]);
+
+  const hasLegacyWorkspaceData = useMemo(
+    () =>
+      [
+        STORAGE_KEYS.INVESTIGATIONS,
+        STORAGE_KEYS.EVIDENCE,
+        STORAGE_KEYS.ACTIVITY,
+      ].some((key) => {
+        try {
+          return window.localStorage.getItem(key) !== null;
+        } catch (error) {
+          console.error('Local storage read failed.', error);
+          return false;
+        }
+      }),
+    [hydratedScope]
+  );
 
   const refreshBackendHealth = useCallback(
     async (overrideUrl?: string) => {
@@ -237,38 +297,49 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     root.classList.remove('text-scale-large', 'text-scale-compact');
     if (settings.textScale === 'large') root.classList.add('text-scale-large');
     if (settings.textScale === 'compact') root.classList.add('text-scale-compact');
-    safeWriteStorage(STORAGE_KEYS.SETTINGS, settings);
-  }, [settings]);
+    if (!safeWriteStorage(STORAGE_KEYS.SETTINGS, settings)) reportStorageFailure('write');
+  }, [settings, reportStorageFailure]);
 
   // Persist real workspace records (strip transient blob preview URLs before serializing)
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.INVESTIGATIONS, realInvestigations);
-  }, [realInvestigations]);
+    if (!isWorkspaceScopeReady(storageScope, hydratedScope)) return;
+    if (
+      !safeWriteStorage(
+        scopedWorkspaceKey(STORAGE_KEYS.INVESTIGATIONS, storageScope),
+        realInvestigations
+      )
+    ) {
+      reportStorageFailure('write');
+    }
+  }, [hydratedScope, storageScope, realInvestigations, reportStorageFailure]);
 
   useEffect(() => {
+    if (!isWorkspaceScopeReady(storageScope, hydratedScope)) return;
     const serializable = realEvidence.map((e) => ({
       ...e,
       previewUrl: e.previewUrl?.startsWith('blob:') ? undefined : e.previewUrl,
     }));
-    safeWriteStorage(STORAGE_KEYS.EVIDENCE, serializable);
-  }, [realEvidence]);
-
-  useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.ACTIVITY, realActivity.slice(0, 80));
-  }, [realActivity]);
-
-  // Clear transient in-memory uploaded binaries when user logs out
-  useEffect(() => {
-    if (authReady && !user) {
-      setSessionFiles({});
-      setActiveInvestigationId(null);
-      setSelectedEvidenceId(null);
+    if (!safeWriteStorage(scopedWorkspaceKey(STORAGE_KEYS.EVIDENCE, storageScope), serializable)) {
+      reportStorageFailure('write');
     }
-  }, [authReady, user]);
+  }, [hydratedScope, storageScope, realEvidence, reportStorageFailure]);
+
+  useEffect(() => {
+    if (!isWorkspaceScopeReady(storageScope, hydratedScope)) return;
+    if (
+      !safeWriteStorage(
+        scopedWorkspaceKey(STORAGE_KEYS.ACTIVITY, storageScope),
+        realActivity.slice(0, 80)
+      )
+    ) {
+      reportStorageFailure('write');
+    }
+  }, [hydratedScope, storageScope, realActivity, reportStorageFailure]);
+
 
   // Real-time Firestore listener for authenticated investigator's cloud cases
   useEffect(() => {
-    if (!authReady || !user || !profile) return;
+    if (!authReady || !user || !profile || !emailVerified) return;
     const casesPath = `users/${user.uid}/cases`;
     const q = query(
       collection(db, 'users', user.uid, 'cases'),
@@ -278,6 +349,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
+        if (activeStorageScope.current !== user.uid) return;
         const cloudCases: Investigation[] = snapshot.docs.map((docSnap) => {
           const d = docSnap.data();
           const createdIso =
@@ -337,6 +409,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         });
       },
       (error) => {
+        if (activeStorageScope.current !== user.uid) return;
         try {
           handleFirestoreError(error, OperationType.LIST, casesPath);
         } catch (err) {
@@ -352,11 +425,54 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
 
     return () => unsubscribe();
-  }, [authReady, user, profile, pushToast]);
+  }, [authReady, user, profile, emailVerified, pushToast]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    setRealEvidence((previous) => {
+      previous.forEach((item) => {
+        if (item.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
+      });
+      return [];
+    });
+    setRealInvestigations([]);
+    setRealActivity([]);
+    setSessionFiles({});
+    setActiveInvestigationId(null);
+    setSelectedEvidenceId(null);
+    setGlobalSearchQuery('');
+    setHydratedScope(null);
+
+    const investigations = readScopedWorkspace<Investigation[]>(
+      window.localStorage,
+      STORAGE_KEYS.INVESTIGATIONS,
+      storageScope,
+      []
+    );
+    const evidence = readScopedWorkspace<EvidenceItem[]>(
+      window.localStorage,
+      STORAGE_KEYS.EVIDENCE,
+      storageScope,
+      []
+    );
+    const activity = readScopedWorkspace<ActivityFeedItem[]>(
+      window.localStorage,
+      STORAGE_KEYS.ACTIVITY,
+      storageScope,
+      []
+    );
+    if (!investigations.success || !evidence.success || !activity.success) {
+      reportStorageFailure('read');
+    }
+    setRealInvestigations(investigations.value);
+    setRealEvidence(evidence.value);
+    setRealActivity(activity.value);
+    setHydratedScope(storageScope);
+  }, [authReady, reportStorageFailure, storageScope]);
 
   const syncCaseToFirestore = useCallback(
     async (inv: Investigation) => {
-      if (!user || !profile) return;
+      if (!user || !profile || !emailVerified) return;
       const casePath = `users/${user.uid}/cases/${inv.id}`;
       try {
         const safeCategory = ALLOWED_CATEGORIES.includes(inv.category)
@@ -385,13 +501,13 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       }
     },
-    [user, profile]
+    [user, profile, emailVerified]
   );
 
   const setDemoMode = useCallback(
     (enabled: boolean) => {
       setDemoModeState(enabled);
-      safeWriteStorage(STORAGE_KEYS.DEMO_MODE, enabled);
+      if (!safeWriteStorage(STORAGE_KEYS.DEMO_MODE, enabled)) reportStorageFailure('write');
       setActiveInvestigationId(null);
       setSelectedEvidenceId(null);
       pushToast({
@@ -402,7 +518,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         tone: enabled ? 'caution' : 'info',
       });
     },
-    [pushToast]
+    [pushToast, reportStorageFailure]
   );
 
   const registerSessionFile = useCallback((evidenceId: string, file: File) => {
@@ -425,7 +541,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     (input, attachedEvidence = []) => {
       if (demoMode) {
         setDemoModeState(false);
-        safeWriteStorage(STORAGE_KEYS.DEMO_MODE, false);
+        if (!safeWriteStorage(STORAGE_KEYS.DEMO_MODE, false)) reportStorageFailure('write');
       }
       const now = new Date().toISOString();
       const invId = generateId('INV');
@@ -466,15 +582,13 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       pushToast({
         title: 'Investigation Created',
-        description: user
-          ? `${newInv.caseReference} saved to your cloud workspace.`
-          : `${newInv.caseReference} saved to local workspace storage.`,
-        tone: 'success',
+        description: `${newInv.caseReference} was added to the active workspace. Persistence failures are reported separately.`,
+        tone: 'info',
       });
 
       return newInv;
     },
-    [demoMode, appendActivity, pushToast, syncCaseToFirestore, user]
+    [demoMode, appendActivity, pushToast, syncCaseToFirestore, reportStorageFailure]
   );
 
   const updateInvestigationStatus = useCallback(
@@ -493,7 +607,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           inv.id === id ? { ...inv, status, updatedAt: new Date().toISOString() } : inv
         )
       );
-      if (user && profile) {
+      if (user && profile && emailVerified) {
         const casePath = `users/${user.uid}/cases/${id}`;
         void updateDoc(doc(db, 'users', user.uid, 'cases', id), {
           status,
@@ -507,7 +621,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         });
       }
     },
-    [realInvestigations, pushToast, user, profile]
+    [realInvestigations, pushToast, user, profile, emailVerified]
   );
 
   const duplicateInvestigation = useCallback(
@@ -516,7 +630,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!source) return null;
       if (demoMode) {
         setDemoModeState(false);
-        safeWriteStorage(STORAGE_KEYS.DEMO_MODE, false);
+        if (!safeWriteStorage(STORAGE_KEYS.DEMO_MODE, false)) reportStorageFailure('write');
       }
       const now = new Date().toISOString();
       const copy: Investigation = {
@@ -540,7 +654,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       return copy;
     },
-    [demoMode, realInvestigations, pushToast, syncCaseToFirestore]
+    [demoMode, realInvestigations, pushToast, syncCaseToFirestore, reportStorageFailure]
   );
 
   const deleteInvestigation = useCallback(
@@ -550,7 +664,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         prev.map((e) => (e.investigationId === id ? { ...e, investigationId: null } : e))
       );
       if (activeInvestigationId === id) setActiveInvestigationId(null);
-      if (user && profile) {
+      if (user && profile && emailVerified) {
         const casePath = `users/${user.uid}/cases/${id}`;
         void deleteDoc(doc(db, 'users', user.uid, 'cases', id)).catch((error) => {
           try {
@@ -566,7 +680,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         tone: 'caution',
       });
     },
-    [activeInvestigationId, pushToast, user, profile]
+    [activeInvestigationId, pushToast, user, profile, emailVerified]
   );
 
   const markReportGenerated = useCallback(
@@ -591,7 +705,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     (item: EvidenceItem, rawFile?: File) => {
       if (demoMode) {
         setDemoModeState(false);
-        safeWriteStorage(STORAGE_KEYS.DEMO_MODE, false);
+        if (!safeWriteStorage(STORAGE_KEYS.DEMO_MODE, false)) reportStorageFailure('write');
       }
       const cleanItem: EvidenceItem = { ...item, isDemoData: false };
       setRealEvidence((prev) => [cleanItem, ...prev]);
@@ -619,7 +733,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         evidenceId: cleanItem.id,
       });
     },
-    [demoMode, appendActivity]
+    [demoMode, appendActivity, reportStorageFailure]
   );
 
   const attachAnalysisResult = useCallback(
@@ -784,32 +898,107 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSessionFiles({});
     setActiveInvestigationId(null);
     setSelectedEvidenceId(null);
-    try {
-      window.localStorage.removeItem(STORAGE_KEYS.INVESTIGATIONS);
-      window.localStorage.removeItem(STORAGE_KEYS.EVIDENCE);
-      window.localStorage.removeItem(STORAGE_KEYS.ACTIVITY);
-    } catch {
-      // Ignore
+    const cleanupSucceeded = removeScopedWorkspaceKeys(window.localStorage, [
+      STORAGE_KEYS.INVESTIGATIONS,
+      STORAGE_KEYS.EVIDENCE,
+      STORAGE_KEYS.ACTIVITY,
+    ], storageScope);
+    if (!cleanupSucceeded) {
+      reportStorageFailure('cleanup');
+      return;
     }
     pushToast({
       title: 'Local Workspace Cleared',
-      description: 'All local browser investigations, evidence metadata, and logs were removed.',
+      description: 'This workspace’s local investigations, evidence metadata, and logs were removed.',
       tone: 'caution',
     });
-  }, [pushToast]);
+  }, [pushToast, reportStorageFailure, storageScope]);
+
+  const recoverLegacyWorkspaceData = useCallback(() => {
+    if (!authReady || !isWorkspaceScopeReady(storageScope, hydratedScope)) return false;
+    const investigations = readWorkspaceValue<Investigation[]>(
+      window.localStorage,
+      STORAGE_KEYS.INVESTIGATIONS,
+      []
+    );
+    const evidence = readWorkspaceValue<EvidenceItem[]>(
+      window.localStorage,
+      STORAGE_KEYS.EVIDENCE,
+      []
+    );
+    const activity = readWorkspaceValue<ActivityFeedItem[]>(
+      window.localStorage,
+      STORAGE_KEYS.ACTIVITY,
+      []
+    );
+    if (!investigations.success || !evidence.success || !activity.success) {
+      reportStorageFailure('read');
+      return false;
+    }
+    const mergedInvestigations = mergeRecordsById(realInvestigations, investigations.value);
+    const mergedEvidence = mergeRecordsById(realEvidence, evidence.value);
+    const mergedActivity = mergeRecordsById(realActivity, activity.value);
+    const persisted =
+      safeWriteStorage(
+        scopedWorkspaceKey(STORAGE_KEYS.INVESTIGATIONS, storageScope),
+        mergedInvestigations
+      ) &&
+      safeWriteStorage(scopedWorkspaceKey(STORAGE_KEYS.EVIDENCE, storageScope), mergedEvidence) &&
+      safeWriteStorage(scopedWorkspaceKey(STORAGE_KEYS.ACTIVITY, storageScope), mergedActivity);
+    if (!persisted) {
+      reportStorageFailure('write');
+      return false;
+    }
+    setRealInvestigations(mergedInvestigations);
+    setRealEvidence(mergedEvidence);
+    setRealActivity(mergedActivity);
+    setDemoModeState(false);
+    if (!safeWriteStorage(STORAGE_KEYS.DEMO_MODE, false)) reportStorageFailure('write');
+    pushToast({
+      title: 'Legacy Workspace Recovered',
+      description:
+        'Legacy records were copied into the current workspace. Original legacy data was preserved.',
+      tone: 'success',
+    });
+    return true;
+  }, [
+    authReady,
+    hydratedScope,
+    pushToast,
+    realActivity,
+    realEvidence,
+    realInvestigations,
+    reportStorageFailure,
+    storageScope,
+  ]);
 
   // Strict segregation: Demo Mode shows ONLY demo fixtures; Live Mode shows ONLY real workspace data.
   const investigations = useMemo(
-    () => (demoMode ? DEMO_INVESTIGATIONS : realInvestigations),
-    [demoMode, realInvestigations]
+    () =>
+      demoMode
+        ? DEMO_INVESTIGATIONS
+        : isWorkspaceScopeReady(storageScope, hydratedScope)
+          ? realInvestigations
+          : [],
+    [demoMode, hydratedScope, realInvestigations, storageScope]
   );
   const evidence = useMemo(
-    () => (demoMode ? DEMO_EVIDENCE : realEvidence),
-    [demoMode, realEvidence]
+    () =>
+      demoMode
+        ? DEMO_EVIDENCE
+        : isWorkspaceScopeReady(storageScope, hydratedScope)
+          ? realEvidence
+          : [],
+    [demoMode, hydratedScope, realEvidence, storageScope]
   );
   const activityFeed = useMemo(
-    () => (demoMode ? DEMO_ACTIVITY_FEED : realActivity),
-    [demoMode, realActivity]
+    () =>
+      demoMode
+        ? DEMO_ACTIVITY_FEED
+        : isWorkspaceScopeReady(storageScope, hydratedScope)
+          ? realActivity
+          : [],
+    [demoMode, hydratedScope, realActivity, storageScope]
   );
 
   const value: ForensicContextValue = {
@@ -820,13 +1009,19 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     investigations,
     evidence,
     activityFeed,
-    realInvestigationsCount: realInvestigations.length,
-    realEvidenceCount: realEvidence.length,
-    activeInvestigationId,
+    realInvestigationsCount: isWorkspaceScopeReady(storageScope, hydratedScope)
+      ? realInvestigations.length
+      : 0,
+    realEvidenceCount: isWorkspaceScopeReady(storageScope, hydratedScope) ? realEvidence.length : 0,
+    activeInvestigationId: isWorkspaceScopeReady(storageScope, hydratedScope)
+      ? activeInvestigationId
+      : null,
     setActiveInvestigationId,
-    selectedEvidenceId,
+    selectedEvidenceId: isWorkspaceScopeReady(storageScope, hydratedScope)
+      ? selectedEvidenceId
+      : null,
     setSelectedEvidenceId,
-    sessionFiles,
+    sessionFiles: isWorkspaceScopeReady(storageScope, hydratedScope) ? sessionFiles : {},
     registerSessionFile,
     createInvestigation,
     updateInvestigationStatus,
@@ -842,6 +1037,9 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     settings,
     updateSettings,
     clearLocalWorkspaceData,
+    hasLegacyWorkspaceData,
+    recoverLegacyWorkspaceData,
+    storageWarning,
     globalSearchQuery,
     setGlobalSearchQuery,
     toasts,

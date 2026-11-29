@@ -1,10 +1,13 @@
 """Image analysis endpoint (Phase 3: validation + SHA-256 + 5 forensic modules + Evidence Synthesis)."""
 
+import asyncio
 import logging
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
-from app.core.config import get_settings
-from app.core.errors import ValidationFailedError
+from app.core.auth import AuthenticatedUser, get_current_user
+from app.core.config import Settings, get_settings
+from app.core.errors import PayloadTooLargeError, ValidationFailedError
+from app.core.request_limits import AnalysisProtection
 from app.models.schemas import (
     AIModelStatus,
     AnalyzeResponse,
@@ -24,50 +27,43 @@ from app.services.validation import validate_image
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["analyze"])
+UPLOAD_READ_CHUNK_BYTES = 64 * 1024
 
 
-@router.post("/analyze", response_model=AnalyzeResponse)
-async def analyze_image(file: UploadFile = File(...)) -> AnalyzeResponse:
-    """Validate an uploaded image and return Phase 3 forensic analysis results.
+async def read_upload_bounded(file: UploadFile, max_bytes: int) -> bytes:
+    """Read an upload incrementally and reject it before retaining excess bytes."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(min(UPLOAD_READ_CHUNK_BYTES, max_bytes - total + 1))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise PayloadTooLargeError("The uploaded file exceeds the configured size limit.")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
-    Phase 3 adds Evidence Aggregation & Synthesis across Metadata, Error Level Analysis (ELA),
-    Noise Residual, 2D FFT Frequency Spectrum, and Spatial Consistency.
-    This endpoint never invents authenticity scores or fabricated forensic findings.
-    """
-    if file is None:
-        raise ValidationFailedError("No file provided.", code="missing_file")
 
-    try:
-        data = await file.read()
-    finally:
-        await file.close()
-
-    if not data:
-        raise ValidationFailedError("Empty file rejected.", code="empty_file")
-
-    settings = get_settings()
+def _analyze_image_data(
+    data: bytes,
+    filename: str | None,
+    content_type: str | None,
+    settings: Settings,
+) -> AnalyzeResponse:
+    """Run synchronous decoding and CPU-heavy analysis outside the event loop."""
     validated = validate_image(
         data,
-        filename=file.filename,
-        declared_content_type=file.content_type,
+        filename=filename,
+        declared_content_type=content_type,
         settings=settings,
     )
     digest = compute_sha256(data)
     metadata_analysis = build_metadata_analysis(data, validated.format)
-    ela_analysis = build_ela_analysis(
-        data,
-        validated.format,
-        quality=settings.ela_default_quality,
-    )
-    noise_analysis = build_noise_analysis(
-        data,
-        validated.format,
-        sigma=settings.noise_default_sigma,
-    )
+    ela_analysis = build_ela_analysis(data, validated.format, quality=settings.ela_default_quality)
+    noise_analysis = build_noise_analysis(data, validated.format, sigma=settings.noise_default_sigma)
     frequency_analysis = build_frequency_analysis(
-        data,
-        validated.format,
-        max_dimension=settings.fft_max_dimension,
+        data, validated.format, max_dimension=settings.fft_max_dimension
     )
     regional_analysis = build_regional_analysis(
         data,
@@ -77,7 +73,6 @@ async def analyze_image(file: UploadFile = File(...)) -> AnalyzeResponse:
         ela_analysis=ela_analysis,
         noise_analysis=noise_analysis,
     )
-
     properties = ImageProperties(
         filename=validated.filename,
         format=validated.format,
@@ -91,7 +86,6 @@ async def analyze_image(file: UploadFile = File(...)) -> AnalyzeResponse:
         mode=validated.mode,
         has_transparency=validated.has_transparency,
     )
-
     synthesis_analysis = build_synthesis_analysis(
         analyses=[
             metadata_analysis,
@@ -103,19 +97,13 @@ async def analyze_image(file: UploadFile = File(...)) -> AnalyzeResponse:
         image_properties=properties,
         image_format=validated.format,
     )
-
     synthesis_summary = (
         synthesis_analysis.details.evidence_summary.synthesis_statement
         if synthesis_analysis.details and hasattr(synthesis_analysis.details, "evidence_summary")
         else "Forensic analysis and evidence synthesis completed."
     )
-    synthesis_limitations = (
-        synthesis_analysis.limitations
-        if synthesis_analysis.limitations
-        else []
-    )
+    synthesis_limitations = synthesis_analysis.limitations or []
 
-    # Optional AI detection check: Never block forensic analysis or fabricate scores if unavailable/failed
     try:
         ai_model_status, _ = run_ai_detection(data, validated.format)
     except Exception as exc:
@@ -149,3 +137,84 @@ async def analyze_image(file: UploadFile = File(...)) -> AnalyzeResponse:
         ai_model=ai_model_status,
         model_status=ai_model_status.message,
     )
+
+
+def _release_slot_after_worker(
+    protection: AnalysisProtection,
+    worker: asyncio.Task[AnalyzeResponse],
+) -> None:
+    try:
+        if not worker.cancelled():
+            worker.exception()
+    finally:
+        protection.release_analysis()
+
+
+@router.post("/analyze", response_model=AnalyzeResponse)
+async def analyze_image(
+    request: Request,
+    file: UploadFile = File(...),
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+) -> AnalyzeResponse:
+    """Validate an uploaded image and return Phase 3 forensic analysis results.
+
+    Phase 3 adds Evidence Aggregation & Synthesis across Metadata, Error Level Analysis (ELA),
+    Noise Residual, 2D FFT Frequency Spectrum, and Spatial Consistency.
+    This endpoint never invents authenticity scores or fabricated forensic findings.
+    """
+    settings = get_settings()
+    protection = request.app.state.analysis_protection
+    allowed, retry_after = protection.consume_rate_limit(_current_user.uid)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Analysis request rate limit exceeded. Retry after the indicated interval.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    if not protection.try_acquire_analysis():
+        raise HTTPException(
+            status_code=503,
+            detail="Analysis capacity is currently full. Retry shortly.",
+        )
+
+    slot_owned_by_request = True
+    try:
+        try:
+            data = await read_upload_bounded(file, settings.max_upload_bytes)
+        finally:
+            await file.close()
+        if not data:
+            raise ValidationFailedError("Empty file rejected.", code="empty_file")
+
+        worker = asyncio.create_task(
+            asyncio.to_thread(
+                _analyze_image_data,
+                data,
+                file.filename,
+                file.content_type,
+                settings,
+            )
+        )
+        try:
+            return await asyncio.wait_for(
+                asyncio.shield(worker),
+                timeout=settings.analysis_timeout_seconds,
+            )
+        except asyncio.TimeoutError as exc:
+            worker.add_done_callback(
+                lambda finished: _release_slot_after_worker(protection, finished)
+            )
+            slot_owned_by_request = False
+            raise HTTPException(
+                status_code=503,
+                detail="Analysis exceeded the server processing time limit.",
+            ) from exc
+        except asyncio.CancelledError:
+            worker.add_done_callback(
+                lambda finished: _release_slot_after_worker(protection, finished)
+            )
+            slot_owned_by_request = False
+            raise
+    finally:
+        if slot_owned_by_request:
+            protection.release_analysis()

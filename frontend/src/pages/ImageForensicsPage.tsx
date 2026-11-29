@@ -29,6 +29,7 @@ import {
   YAxis,
 } from 'recharts';
 import { BACKEND_LIMITS, REGION_IDS, TRUTHLENS_DISCLAIMER } from '../constants/assets';
+import { useAuth } from '../context/AuthContext';
 import { useForensic } from '../context/ForensicContext';
 import { submitImageForForensicAnalysis } from '../services/imageAnalysisService';
 import { ForensicApiError } from '../services/api';
@@ -69,6 +70,7 @@ export const ImageForensicsPage: React.FC = () => {
     settings,
     pushToast,
   } = useForensic();
+  const { getIdToken } = useAuth();
 
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -251,7 +253,11 @@ export const ImageForensicsPage: React.FC = () => {
     updateEvidenceStatus(activeEvidence.id, 'Analyzing');
 
     try {
-      const result = await submitImageForForensicAnalysis(fileToSend, settings.apiBaseUrl);
+      const result = await submitImageForForensicAnalysis(
+        fileToSend,
+        settings.apiBaseUrl,
+        getIdToken
+      );
       attachAnalysisResult(activeEvidence.id, result);
       if (result.modelStatus?.status === 'failed') {
         pushToast({
@@ -259,6 +265,12 @@ export const ImageForensicsPage: React.FC = () => {
           description:
             result.modelStatus.warning ||
             'AI detection model unavailable — traditional forensic analysis is still active.',
+          tone: 'caution',
+        });
+      } else if (result.completionStatus === 'Partial') {
+        pushToast({
+          title: 'Partial Forensic Analysis Returned',
+          description: `Backend assessment: ${result.assessmentStatus ?? 'not reported'}. Review unavailable or inconclusive modules before interpreting the observations.`,
           tone: 'caution',
         });
       } else {
@@ -274,27 +286,14 @@ export const ImageForensicsPage: React.FC = () => {
           ? err.message
           : 'TruthLens cannot reach the forensic engine. Your evidence has not been analyzed.';
 
-      // If an upstream message mentions model unavailability, treat as non-fatal warning
-      if (
-        message.toLowerCase().includes('model is unavailable') ||
-        message.toLowerCase().includes('ai model')
-      ) {
-        pushToast({
-          title: 'AI Model Notice',
-          description:
-            'AI detection model unavailable — traditional forensic analysis is still active.',
-          tone: 'caution',
-        });
-      } else {
-        updateEvidenceStatus(activeEvidence.id, 'Engine Unavailable');
-        setApiError(message);
-        void refreshBackendHealth();
-        pushToast({
-          title: 'Forensic Analysis Not Performed',
-          description: message,
-          tone: 'alert',
-        });
-      }
+      updateEvidenceStatus(activeEvidence.id, 'Engine Unavailable');
+      setApiError(message);
+      void refreshBackendHealth();
+      pushToast({
+        title: 'Forensic Analysis Not Performed',
+        description: message,
+        tone: 'alert',
+      });
     } finally {
       setIsAnalyzing(false);
     }
@@ -898,13 +897,45 @@ export const ImageForensicsPage: React.FC = () => {
                           : 'text-tl-success'
                       }`}
                     >
-                      {currentResult.regionsRequiringReview} / 16
+                      {currentResult.regionsAnalyzed
+                        ? `${currentResult.regionsRequiringReview} / ${currentResult.regionsAnalyzed}`
+                        : '— / 16'}
                     </div>
                   </div>
                 </div>
 
                 <div className="text-xs text-tl-text bg-tl-bg-secondary border border-tl-border rounded p-2.5 leading-relaxed">
                   {currentResult.evidenceStrengthDescriptor}
+                </div>
+
+                <div className="rounded border border-tl-border bg-tl-bg-secondary p-2.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-tl-muted">Backend Assessment</span>
+                    <StatusLabel
+                      status={
+                        currentResult.assessmentStatus === 'COMPLETE'
+                          ? 'Completed'
+                          : currentResult.assessmentStatus === 'INCONCLUSIVE'
+                            ? 'Inconclusive'
+                            : currentResult.assessmentStatus === 'INCOMPLETE'
+                              ? 'Incomplete'
+                              : 'Unavailable'
+                      }
+                    />
+                  </div>
+                  {currentResult.synthesis && (
+                    <>
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-tl-muted">Evidence Synthesis</span>
+                        <StatusLabel status={currentResult.synthesis.status} />
+                      </div>
+                      {currentResult.synthesis.summary && (
+                        <p className="text-[11px] text-tl-muted leading-relaxed">
+                          {currentResult.synthesis.summary}
+                        </p>
+                      )}
+                    </>
+                  )}
                 </div>
 
                 {/* AI Model Status vs Traditional Forensics */}
@@ -914,12 +945,16 @@ export const ImageForensicsPage: React.FC = () => {
                     <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-tl-caution/15 text-tl-caution border border-tl-caution/30">
                       {currentResult.modelStatus?.status === 'available'
                         ? 'Available'
-                        : 'Unavailable (Non-blocking)'}
+                        : currentResult.modelStatus?.status === 'failed'
+                          ? 'Failed'
+                          : currentResult.modelStatus?.status === 'unknown'
+                            ? 'Status Not Reported'
+                            : 'Unavailable (Non-blocking)'}
                     </span>
                   </div>
                   <p className="text-[11px] text-tl-muted leading-relaxed">
                     {currentResult.modelStatus?.message ||
-                      'AI detection model unavailable — traditional forensic analysis is still active.'}
+                      'AI detection model status was not returned by the backend.'}
                   </p>
                 </div>
 
@@ -977,6 +1012,8 @@ export const ImageForensicsPage: React.FC = () => {
                         ? 'border-tl-cyan bg-tl-cyan/20 text-tl-cyan font-semibold'
                         : reg?.flagged
                           ? 'border-tl-caution/60 bg-tl-caution/10 text-tl-caution'
+                          : reg?.reviewLevel === 'Unavailable'
+                            ? 'border-dashed border-tl-border bg-tl-bg text-tl-muted'
                           : 'border-tl-border bg-tl-bg-secondary text-tl-muted hover:text-tl-text'
                     }`}
                   >
@@ -1004,7 +1041,9 @@ export const ImageForensicsPage: React.FC = () => {
                           ? 'text-tl-caution'
                           : selectedRegion.reviewLevel === 'Elevated'
                             ? 'text-tl-ice'
-                            : 'text-tl-success'
+                            : selectedRegion.reviewLevel === 'Unavailable'
+                              ? 'text-tl-muted'
+                              : 'text-tl-success'
                       }`}
                     >
                       {selectedRegion.reviewLevel}
@@ -1133,6 +1172,7 @@ export const ImageForensicsPage: React.FC = () => {
                         ? 'Independent Domain'
                         : 'Supporting Observation Only'}
                     </span>
+                    <StatusLabel status={currentDomainBlock.status} />
                   </div>
                   <p className="text-sm text-tl-muted mt-1 leading-relaxed">
                     {currentDomainBlock.summary}
@@ -1145,7 +1185,14 @@ export const ImageForensicsPage: React.FC = () => {
                   </h4>
                   {currentDomainBlock.observations.length === 0 ? (
                     <p className="text-xs text-tl-muted">
-                      No domain-specific anomaly indicators reported.
+                      {currentDomainBlock.status === 'Not Available' ||
+                      currentDomainBlock.status === 'Failed'
+                        ? 'No observations are available because this module did not return results.'
+                        : currentDomainBlock.status === 'Inconclusive'
+                          ? 'The module reported insufficient evidence for a conclusion.'
+                          : currentDomainBlock.status === 'Limited'
+                            ? 'The module returned a limited result without domain-specific observations.'
+                            : 'The completed module reported no domain-specific anomaly indicators.'}
                     </p>
                   ) : (
                     <ul className="space-y-2 text-xs text-tl-text">

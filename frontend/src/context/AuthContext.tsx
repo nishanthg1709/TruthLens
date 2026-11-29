@@ -1,8 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   User,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  reload,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -23,6 +25,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../firebase';
+import { ProfileTransitionGuard } from './profileTransition';
 
 export interface InvestigatorProfile {
   uid: string;
@@ -36,7 +39,9 @@ export interface InvestigatorProfile {
 interface AuthContextValue {
   user: User | null;
   profile: InvestigatorProfile | null;
+  emailVerified: boolean;
   authReady: boolean;
+  getIdToken: () => Promise<string | null>;
   signingIn: boolean;
   needsOnboarding: boolean;
   authError: string | null;
@@ -53,6 +58,8 @@ interface AuthContextValue {
     organization?: string;
     roleTitle?: string;
   }) => Promise<boolean>;
+  resendEmailVerification: () => Promise<boolean>;
+  refreshEmailVerification: () => Promise<boolean>;
   resetPassword: (email: string) => Promise<boolean>;
   saveInvestigatorProfile: (details: {
     displayName: string;
@@ -102,10 +109,26 @@ function mapFirebaseAuthError(err: unknown, fallback: string): string {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<InvestigatorProfile | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const pendingSignupDetails = useRef<{
+    email: string;
+    displayName: string;
+    organization?: string;
+    roleTitle?: string;
+  } | null>(null);
+  const profileTransition = useRef(new ProfileTransitionGuard());
+
+  const activateUser = useCallback((fbUser: User | null) => {
+    profileTransition.current.activate(fbUser?.uid ?? null);
+    setProfile(null);
+    setNeedsOnboarding(false);
+    setUser(fbUser);
+    setEmailVerified(Boolean(fbUser?.emailVerified));
+  }, []);
 
   const loadOrCreateProfile = useCallback(
     async (
@@ -116,11 +139,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         roleTitle?: string;
       }
     ) => {
+      if (!fbUser.emailVerified) {
+        profileTransition.current.applyIfCurrent(fbUser.uid, {
+          uid: fbUser.uid,
+          displayName: fbUser.displayName || pendingDetails?.displayName || 'Investigator',
+          email: fbUser.email || '',
+          organization: pendingDetails?.organization || '',
+          roleTitle: pendingDetails?.roleTitle || 'Investigator',
+          photoURL: fbUser.photoURL,
+        }, setProfile);
+        if (profileTransition.current.isCurrent(fbUser.uid)) setNeedsOnboarding(true);
+        return;
+      }
+
       const profilePath = `users/${fbUser.uid}`;
       const profileRef = doc(db, 'users', fbUser.uid);
 
       try {
         const snap = await getDoc(profileRef);
+        if (!profileTransition.current.isCurrent(fbUser.uid)) return;
         if (snap.exists()) {
           const data = snap.data();
           const loaded: InvestigatorProfile = {
@@ -158,16 +195,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               roleTitle: nextRole,
               updatedAt: serverTimestamp(),
             });
-            setProfile({
+            profileTransition.current.applyIfCurrent(fbUser.uid, {
               ...loaded,
               displayName: nextDisplayName || loaded.displayName,
               organization: nextOrg,
               roleTitle: nextRole,
-            });
+            }, setProfile);
           } else {
-            setProfile(loaded);
+            profileTransition.current.applyIfCurrent(fbUser.uid, loaded, setProfile);
           }
-          setNeedsOnboarding(false);
+          if (profileTransition.current.isCurrent(fbUser.uid)) setNeedsOnboarding(false);
           return;
         }
 
@@ -190,29 +227,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updatedAt: serverTimestamp(),
         });
 
-        setProfile({
+        if (!profileTransition.current.isCurrent(fbUser.uid)) return;
+        profileTransition.current.applyIfCurrent(fbUser.uid, {
           uid: fbUser.uid,
           displayName: displayName || 'Investigator',
           email,
           organization,
           roleTitle,
           photoURL: fbUser.photoURL,
-        });
+        }, setProfile);
         setNeedsOnboarding(false);
       } catch (err) {
+        if (!profileTransition.current.isCurrent(fbUser.uid)) return;
         try {
           handleFirestoreError(err, OperationType.WRITE, profilePath);
         } catch (structuredErr) {
           console.error(structuredErr);
         }
-        setProfile({
+        profileTransition.current.applyIfCurrent(fbUser.uid, {
           uid: fbUser.uid,
           displayName: fbUser.displayName || pendingDetails?.displayName || 'Investigator',
           email: fbUser.email || '',
           organization: pendingDetails?.organization || '',
           roleTitle: pendingDetails?.roleTitle || 'Investigator',
           photoURL: fbUser.photoURL,
-        });
+        }, setProfile);
       }
     },
     []
@@ -220,14 +259,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      setUser(fbUser);
-      if (fbUser) {
-        await loadOrCreateProfile(fbUser);
-      } else {
+      const nextUid = fbUser?.uid ?? null;
+      if (!profileTransition.current.isCurrent(nextUid)) {
+        profileTransition.current.activate(nextUid);
         setProfile(null);
         setNeedsOnboarding(false);
       }
-      setAuthReady(true);
+      setUser(fbUser);
+      setEmailVerified(Boolean(fbUser?.emailVerified));
+      if (fbUser) {
+        const pendingDetails =
+          !fbUser.emailVerified && pendingSignupDetails.current?.email === fbUser.email
+            ? pendingSignupDetails.current
+            : undefined;
+        await loadOrCreateProfile(
+          fbUser,
+          pendingDetails ?? undefined
+        );
+      } else {
+        profileTransition.current.activate(null);
+        pendingSignupDetails.current = null;
+        setProfile(null);
+        setNeedsOnboarding(false);
+      }
+      if (profileTransition.current.isCurrent(nextUid)) setAuthReady(true);
     });
     return () => unsubscribe();
   }, [loadOrCreateProfile]);
@@ -243,6 +298,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const result = await signInWithPopup(auth, googleProvider);
         if (result.user) {
+          activateUser(result.user);
+          if (!result.user.emailVerified) {
+            setAuthError('Verify the email address with your identity provider before accessing cloud records.');
+            return false;
+          }
           await loadOrCreateProfile(result.user, pendingDetails);
           return true;
         }
@@ -254,7 +314,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSigningIn(false);
       }
     },
-    [loadOrCreateProfile]
+    [activateUser, loadOrCreateProfile]
   );
 
   const signInWithEmail = useCallback(
@@ -269,6 +329,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const result = await signInWithEmailAndPassword(auth, cleanEmail, password);
         if (result.user) {
+          activateUser(result.user);
+          if (!result.user.emailVerified) {
+            setAuthError('Verify your email address using the link sent during registration, then sign in again.');
+            return false;
+          }
           await loadOrCreateProfile(result.user);
           return true;
         }
@@ -280,7 +345,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSigningIn(false);
       }
     },
-    [loadOrCreateProfile]
+    [activateUser, loadOrCreateProfile]
   );
 
   const signUpWithEmail = useCallback(
@@ -303,29 +368,109 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setSigningIn(true);
       setAuthError(null);
+      let accountCreated = false;
+      pendingSignupDetails.current = {
+        email: cleanEmail,
+        displayName: cleanName || cleanEmail.split('@')[0] || 'Investigator',
+        organization: params.organization,
+        roleTitle: params.roleTitle,
+      };
       try {
         const result = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
         if (result.user) {
+          accountCreated = true;
+          activateUser(result.user);
           if (cleanName) {
             await updateProfile(result.user, { displayName: cleanName });
           }
-          await loadOrCreateProfile(result.user, {
-            displayName: cleanName || cleanEmail.split('@')[0] || 'Investigator',
-            organization: params.organization,
-            roleTitle: params.roleTitle,
-          });
+          pendingSignupDetails.current.displayName =
+            result.user.displayName || pendingSignupDetails.current.displayName;
+          await sendEmailVerification(result.user);
+          profileTransition.current.applyIfCurrent(result.user.uid, {
+            uid: result.user.uid,
+            displayName: result.user.displayName || cleanName || 'Investigator',
+            email: result.user.email || cleanEmail,
+            organization: params.organization || '',
+            roleTitle: params.roleTitle || 'Digital Forensics Investigator',
+            photoURL: result.user.photoURL,
+          }, setProfile);
+          setNeedsOnboarding(true);
           return true;
         }
         return false;
       } catch (err: unknown) {
+        if (!accountCreated) pendingSignupDetails.current = null;
         setAuthError(mapFirebaseAuthError(err, 'Unable to create your account.'));
         return false;
       } finally {
         setSigningIn(false);
       }
     },
-    [loadOrCreateProfile]
+    [activateUser]
   );
+
+  const resendEmailVerification = useCallback(async (): Promise<boolean> => {
+    const currentUser = auth.currentUser;
+    if (!currentUser || currentUser.emailVerified) {
+      setAuthError('Sign in with the account that needs email verification.');
+      return false;
+    }
+    if (!currentUser.providerData.some((provider) => provider.providerId === 'password')) {
+      setAuthError('Email verification is managed by your identity provider. Refresh its verification status after confirming the address.');
+      return false;
+    }
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await sendEmailVerification(currentUser);
+      return true;
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err, 'Unable to send the verification email.'));
+      return false;
+    } finally {
+      setSigningIn(false);
+    }
+  }, []);
+
+  const refreshEmailVerification = useCallback(async (): Promise<boolean> => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setAuthError('Sign in again after verifying your email address.');
+      return false;
+    }
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await reload(currentUser);
+      const verified = currentUser.emailVerified;
+      if (verified) await currentUser.getIdToken(true);
+      setUser(currentUser);
+      setEmailVerified(verified);
+      if (verified) {
+        const pendingDetails =
+          pendingSignupDetails.current?.email === currentUser.email
+            ? pendingSignupDetails.current
+            : undefined;
+        await loadOrCreateProfile(currentUser, pendingDetails ?? undefined);
+        pendingSignupDetails.current = null;
+        setNeedsOnboarding(false);
+      } else {
+        setAuthError('Email verification is not confirmed yet. Open the latest verification link, then check again.');
+      }
+      return verified;
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err, 'Unable to refresh email verification status.'));
+      return false;
+    } finally {
+      setSigningIn(false);
+    }
+  }, [loadOrCreateProfile]);
+
+  const getIdToken = useCallback(async (): Promise<string | null> => {
+    const currentUser = auth.currentUser;
+    if (!currentUser || !currentUser.emailVerified) return null;
+    return currentUser.getIdToken();
+  }, []);
 
   const resetPassword = useCallback(async (email: string): Promise<boolean> => {
     const cleanEmail = sanitize(email, 254);
@@ -348,8 +493,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const saveInvestigatorProfile = useCallback(
     async (details: { displayName: string; organization: string; roleTitle: string }) => {
-      if (!user) return;
+      if (!user || !emailVerified) return;
       const profilePath = `users/${user.uid}`;
+      const profileUid = user.uid;
       const profileRef = doc(db, 'users', user.uid);
       const nextDisplayName = sanitize(details.displayName || 'Investigator', 120) || 'Investigator';
       const nextOrg = sanitize(details.organization || '', 120);
@@ -363,43 +509,67 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           roleTitle: nextRole,
           updatedAt: serverTimestamp(),
         });
+        if (!profileTransition.current.isCurrent(profileUid)) return;
         setProfile((prev) =>
-          prev
+          prev?.uid === profileUid
             ? {
                 ...prev,
                 displayName: nextDisplayName,
                 organization: nextOrg,
                 roleTitle: nextRole,
               }
-            : null
+            : prev
         );
         setNeedsOnboarding(false);
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, profilePath);
+        if (profileTransition.current.isCurrent(profileUid)) {
+          handleFirestoreError(err, OperationType.UPDATE, profilePath);
+        }
       }
     },
-    [user, profile]
+    [user, profile, emailVerified]
   );
 
   const signOutUser = useCallback(async () => {
-    await signOut(auth);
-    setUser(null);
+    profileTransition.current.activate(null);
     setProfile(null);
     setNeedsOnboarding(false);
-  }, []);
+    try {
+      await signOut(auth);
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err, 'Unable to sign out.'));
+      const currentUser = auth.currentUser;
+      if (currentUser) {
+        profileTransition.current.activate(currentUser.uid);
+        setUser(currentUser);
+        setEmailVerified(currentUser.emailVerified);
+        void loadOrCreateProfile(currentUser);
+      }
+      return;
+    }
+    pendingSignupDetails.current = null;
+    setUser(null);
+    setEmailVerified(false);
+    setProfile(null);
+    setNeedsOnboarding(false);
+  }, [loadOrCreateProfile]);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         profile,
+        emailVerified,
         authReady,
+        getIdToken,
         signingIn,
         needsOnboarding,
         authError,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
+        resendEmailVerification,
+        refreshEmailVerification,
         resetPassword,
         saveInvestigatorProfile,
         signOutUser,

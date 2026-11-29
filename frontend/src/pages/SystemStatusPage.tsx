@@ -30,33 +30,47 @@ export const SystemStatusPage: React.FC = () => {
       : backendHealth.status === 'checking'
         ? 'Checking'
         : 'Disconnected';
+  const analysisEndpointStatusLabels = {
+    available: 'Connected',
+    partial: 'Partially Ready',
+    checking: 'Checking',
+    unreachable: 'Disconnected',
+    unknown: 'Not Yet Available',
+    unavailable: 'Unavailable',
+  } as const;
+  const analysisEndpointStatusLabel =
+    analysisEndpointStatusLabels[backendHealth.analysisEndpointStatus];
 
   const engines = [
     {
       name: 'Image Forensics Engine (Traditional Algorithms)',
       endpoint: 'POST /api/v1/analyze',
-      status: backendConnected ? ('Connected' as const) : ('Disconnected' as const),
-      note: backendConnected
-        ? 'FastAPI /health confirmed. EXIF metadata, ELA, Noise Residual, 2D FFT, and 4×4 Regional modules active.'
-        : 'Unavailable until FastAPI backend connection is confirmed.',
+      status: analysisEndpointStatusLabel,
+      note:
+        backendHealth.analysisEndpointStatus === 'available'
+          ? 'Public readiness indicates the analysis service is available. Protected request authentication still applies to every image submission.'
+          : backendHealth.analysisEndpointStatus === 'partial'
+            ? 'Analysis code is available, but the public readiness probe does not verify Firebase tokens. Protected analysis readiness is not confirmed.'
+          : backendHealth.analysisEndpointError ||
+            'Image-analysis readiness has not been confirmed independently of GET /health.',
     },
     {
       name: 'AI Image Detection Model',
       endpoint: 'Optional Deep Learning Weights',
-      status: 'Unavailable' as const,
-      note: 'AI detection model unavailable — traditional forensic analysis is still active. Operates completely decoupled from deep learning dependencies.',
+      status: 'Not Yet Available' as const,
+      note: 'No independent model health endpoint is exposed. Individual image analysis responses may report the optional model status.',
     },
     {
       name: 'Video Forensics Engine',
-      endpoint: 'Keyframe Extraction & Still-Frame Analysis',
-      status: backendConnected ? ('Operational' as const) : ('Local Tool' as const),
-      note: 'Keyframe extraction and still-frame forensic analysis via FastAPI backend. Displays timestamps, ELA, noise, and frequency characteristics.',
+      endpoint: 'No dedicated video API endpoint',
+      status: 'Under Development' as const,
+      note: 'Video ingestion and temporal analysis are not provided by the backend. Still images can be submitted separately to the image analysis endpoint.',
     },
     {
       name: 'Audio Forensics Engine',
       endpoint: 'Web Audio API Acoustic Signal Engine',
       status: 'Operational' as const,
-      note: 'Sample-accurate acoustic metrics (peak, RMS, crest factor, ZCR, clipping) with real-time waveform and spectrogram visualization.',
+      note: 'Client-side Web Audio signal metrics and waveform/spectrogram visualization only; no server-side synthetic-speech or manipulation detector is available.',
     },
     {
       name: 'Text & Context Analysis',
@@ -106,9 +120,11 @@ export const SystemStatusPage: React.FC = () => {
       </div>
 
       {!backendConnected && backendHealth.status !== 'checking' && (
-        <NoticeCallout tone="alert" title="Forensic Backend Disconnected">
+        <NoticeCallout tone="alert" title="Backend Health Check Unavailable">
           {backendHealth.errorMessage ||
-            `Could not reach ${backendHealth.apiBaseUrl}/health. TruthLens will not simulate analysis results while the backend is unreachable.`}
+            `Could not confirm service health at ${backendHealth.apiBaseUrl}/health.`}
+          {backendHealth.analysisEndpointStatus === 'available' &&
+            ' The image analysis route responded independently, but the backend health endpoint did not.'}
         </NoticeCallout>
       )}
 
@@ -132,7 +148,7 @@ export const SystemStatusPage: React.FC = () => {
         <StaggerItem>
           <ForensicCard className="h-full rounded-lg border border-tl-border bg-tl-panel p-4 space-y-2 hover:border-tl-cyan/45 transition-colors">
             <div className="flex items-center justify-between text-xs text-tl-muted">
-              <span>FastAPI Forensic Backend</span>
+              <span>FastAPI Health Endpoint</span>
               <span className="relative inline-flex items-center justify-center w-5 h-5">
                 {(checking || backendHealth.status === 'checking') && (
                   <span

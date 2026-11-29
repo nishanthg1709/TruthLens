@@ -18,12 +18,16 @@ import { FORENSIC_EASE } from '../components/ui/MotionPrimitives';
 export const AuthPage: React.FC = () => {
   const {
     user,
+    emailVerified,
     authReady,
     signingIn,
     authError,
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
+    resendEmailVerification,
+    refreshEmailVerification,
+    signOutUser,
     resetPassword,
     clearAuthError,
   } = useAuth();
@@ -45,10 +49,10 @@ export const AuthPage: React.FC = () => {
     (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/home';
 
   useEffect(() => {
-    if (authReady && user) {
+    if (authReady && user && emailVerified) {
       navigate(redirectTo, { replace: true });
     }
-  }, [authReady, user, navigate, redirectTo]);
+  }, [authReady, user, emailVerified, navigate, redirectTo]);
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +68,11 @@ export const AuthPage: React.FC = () => {
             roleTitle: roleTitle.trim() || undefined,
           });
     if (ok) {
-      navigate(redirectTo, { replace: true });
+      if (mode === 'signup') {
+        setResetNotice('Your account was created. Verify your email using the link sent to your inbox, then check verification status here.');
+      } else {
+        navigate(redirectTo, { replace: true });
+      }
     }
   };
 
@@ -89,6 +97,19 @@ export const AuthPage: React.FC = () => {
     );
     if (ok) {
       navigate(redirectTo, { replace: true });
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    if (await refreshEmailVerification()) {
+      navigate(redirectTo, { replace: true });
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setResetNotice(null);
+    if (await resendEmailVerification()) {
+      setResetNotice('A new verification link has been sent to your email address.');
     }
   };
 
@@ -257,6 +278,47 @@ export const AuthPage: React.FC = () => {
               <CheckCircle2 className="w-4 h-4 text-tl-success shrink-0 mt-0.5" />
               <div className="text-tl-text leading-relaxed">{resetNotice}</div>
             </div>
+          )}
+
+          {user && !emailVerified && (
+            <section
+              aria-live="polite"
+              className="rounded-md border border-tl-caution/45 bg-tl-caution/10 p-4 space-y-3"
+            >
+              <div>
+                <h3 className="text-sm font-semibold text-tl-text">Verify your email address</h3>
+                <p className="mt-1 text-xs leading-relaxed text-tl-muted">
+                  Cloud workspace access is unavailable until Firebase confirms the email address
+                  {user.email ? ` for ${user.email}` : ''}. Follow the verification link, then check again.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={handleResendVerification}
+                  className="rounded border border-tl-border bg-tl-panel px-3 py-2 text-xs text-tl-text disabled:opacity-55"
+                >
+                  Resend verification email
+                </button>
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={handleRefreshVerification}
+                  className="rounded bg-tl-text px-3 py-2 text-xs font-medium text-tl-bg disabled:opacity-55"
+                >
+                  {signingIn ? 'Checking...' : 'I verified my email'}
+                </button>
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void signOutUser()}
+                  className="rounded border border-tl-border px-3 py-2 text-xs text-tl-muted disabled:opacity-55"
+                >
+                  Sign out
+                </button>
+              </div>
+            </section>
           )}
 
           <form onSubmit={handleEmailSubmit} className="space-y-4">

@@ -223,6 +223,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
   } = useForensic();
 
   const { profile, user, signOutUser } = useAuth();
+  const currentProfile = profile?.uid === user?.uid ? profile : null;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
@@ -238,8 +239,8 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
   const activeSection = useMemo(() => getActiveSection(location.pathname), [location.pathname]);
   const isHome = location.pathname === '/home';
 
-  const investigatorName = profile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Investigator';
-  const investigatorEmail = profile?.email || user?.email || '';
+  const investigatorName = currentProfile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Investigator';
+  const investigatorEmail = currentProfile?.email || user?.email || '';
   const investigatorInitials = useMemo(() => {
     const parts = investigatorName.trim().split(/\s+/).filter(Boolean);
     if (parts.length >= 2) {
@@ -530,9 +531,9 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
                             {investigatorEmail}
                           </div>
                         )}
-                        {(profile?.roleTitle || profile?.organization) && (
+                        {(currentProfile?.roleTitle || currentProfile?.organization) && (
                           <div className="text-[11px] text-tl-muted truncate mt-1">
-                            {[profile.roleTitle, profile.organization].filter(Boolean).join(' · ')}
+                            {[currentProfile.roleTitle, currentProfile.organization].filter(Boolean).join(' · ')}
                           </div>
                         )}
                       </div>

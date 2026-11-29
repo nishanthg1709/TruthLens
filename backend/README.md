@@ -58,20 +58,77 @@ cp .env.example .env               # optional local overrides
 | `APP_NAME` | `TruthLens` | Application name |
 | `APP_VERSION` | `1.0.0` | API version |
 | `DEBUG` | `false` | Debug flag |
-| `CORS_ORIGINS` | Vite/local origins | Comma-separated allowed origins |
+| `ENVIRONMENT` | `development` | Runtime environment; use `production` for deployed services |
+| `CORS_ORIGINS` | Localhost origins in development | Comma-separated explicit allowed origins; required in production, wildcard prohibited |
 | `MAX_UPLOAD_BYTES` | `15728640` (15 MB) | Max upload size |
+| `MAX_REQUEST_BODY_OVERHEAD_BYTES` | `1048576` (1 MB) | Additional multipart request-body overhead allowed beyond the upload limit |
 | `MAX_IMAGE_DIMENSION` | `12000` | Max width or height |
 | `MAX_PIXEL_COUNT` | `40000000` | Max total pixels |
+| `ANALYSIS_RATE_LIMIT_REQUESTS` | `20` | Requests per authenticated user per rate-limit window, per process |
+| `ANALYSIS_RATE_LIMIT_WINDOW_SECONDS` | `60` | Per-user rolling rate-limit window |
+| `ANALYSIS_MAX_CONCURRENT` | `2` | Simultaneous analysis workers per process |
+| `ANALYSIS_TIMEOUT_SECONDS` | `90` | Analysis response time limit |
 | `ELA_DEFAULT_QUALITY` | `90` | Default recompression quality for ELA (1–100) |
 | `NOISE_DEFAULT_SIGMA` | `1.0` | Default Gaussian smoothing sigma for noise analysis |
 | `FFT_MAX_DIMENSION` | `2048` | Max image dimension before 2D FFT downsampling |
 | `REGIONAL_GRID_ROWS` | `4` | Default vertical grid rows for regional analysis |
 | `REGIONAL_GRID_COLS` | `4` | Default horizontal grid columns for regional analysis |
 | `REGIONAL_EDGE_THRESHOLD` | `15.0` | Gradient magnitude threshold for edge density |
+| `FIREBASE_PROJECT_ID` | unset | Firebase project ID used to verify Firebase ID tokens |
 
 See `.env.example` for safe placeholders. Do not commit a real `.env`.
 
-CORS uses an explicit origin allowlist. Wildcard origins are not combined with credentials.
+CORS uses an explicit origin allowlist. Wildcard origins are rejected in every environment.
+Local development defaults to localhost origins. Production startup fails unless
+`ENVIRONMENT=production` is paired with an explicitly configured, non-empty `CORS_ORIGINS`
+comma-separated list. Configure only the exact frontend origins you control; for example, the
+format is `https://<your-frontend-origin>` (do not include paths or trailing slashes). Render's
+`CORS_ORIGINS` blueprint value is intentionally unsynchronized so the real deployment value must
+be supplied in Render rather than guessed or silently defaulted.
+
+### Upload and analysis resource limits
+
+The ASGI request-body middleware bounds bytes accepted for `POST /api/v1/analyze` before FastAPI
+multipart parsing; upload bytes are also read in bounded chunks and checked against
+`MAX_UPLOAD_BYTES`. `Content-Length` is an early-rejection hint only; the streamed body is counted
+even when the header is absent or inaccurate. Image dimensions and pixel count are checked from
+the image header before full pixel decoding. The application does not change Pillow's global
+pixel threshold per request.
+
+CPU-heavy analysis is moved off the event loop into worker threads, with a process-local active
+worker cap and a response timeout. Rate counters and concurrency slots are **per process and per
+instance**; they are not a distributed production rate limit. Multi-instance deployments should
+add an ingress/shared rate limiter and global concurrency control before treating these controls
+as fleet-wide protection. Configure an ingress/platform request-body limit at or below the
+application limit as an additional defense. Do not rely on `Content-Length` alone.
+
+### Firebase API authentication
+
+The backend verifies Firebase ID tokens with the Firebase Admin SDK and Application Default
+Credentials (ADC). Set `FIREBASE_PROJECT_ID` to the Firebase project ID. The backend does not
+need a service-account file in the repository or during application import/startup.
+
+- **Local development:** use an approved ADC source, such as `gcloud auth application-default
+  login`, or point `GOOGLE_APPLICATION_CREDENTIALS` at a locally protected service-account file.
+  Keep credential files outside the repository and never put their contents in `.env`.
+- **Render:** configure `FIREBASE_PROJECT_ID` as an environment variable and provide a least-
+  privilege Firebase service-account key through Render's protected secret-file facility. Set
+  `GOOGLE_APPLICATION_CREDENTIALS` to the mounted secret-file path. Do not paste credentials
+  into source code, environment examples, logs, or deployment configuration files.
+- The project ID must match the Firebase project that issues the frontend ID tokens.
+
+`GET /health` and `GET /ready` are public. `GET /ready` reports process health, available analysis
+code, and Firebase Admin app configuration without accepting image data. It reports authentication
+as `configured_unverified` and protected analysis as not confirmed; app initialization alone does
+not prove live Firebase token verification will succeed.
+`POST /api/v1/analyze` is protected: it requires a valid Firebase bearer ID token with
+`email_verified: true`. The authenticated UID comes only from verified token claims.
+
+For local authenticated analysis, sign in through the configured TruthLens frontend using a
+verified Firebase account, obtain that account's current ID token through Firebase Auth, then
+send it in the `Authorization: Bearer <ID_TOKEN>` header with the `file` multipart field. Never
+include a real ID token in shell history, screenshots, issue reports, or logs. Automated tests
+mock Firebase token verification and do not require Firebase credentials.
 
 ## Running the server
 
@@ -96,13 +153,15 @@ pytest
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/health` | Service health |
-| `POST` | `/api/v1/analyze` | Validation + properties + SHA-256 + metadata |
+| `GET` | `/health` | Public service health |
+| `GET` | `/ready` | Public analysis and authentication readiness |
+| `POST` | `/api/v1/analyze` | Protected validation + properties + SHA-256 + metadata |
 
-### Sample curl
+### Authenticated sample curl
 
 ```bash
 curl -X POST "http://localhost:8000/api/v1/analyze" \
+  -H "Authorization: Bearer <ID_TOKEN>" \
   -F "file=@sample.jpg"
 ```
 
@@ -367,6 +426,8 @@ Each generated observation includes a unique deterministic ID (`OBS-META-001`, `
 
 - Contract-first via `/openapi.json`
 - `POST /api/v1/analyze` accepts `multipart/form-data` field `file`
+- Authenticated requests include `Authorization: Bearer <Firebase ID token>`; the token must belong
+  to a user with a verified email address
 - `phase` reports `"phase_3"`
 - `assessment.status` reports `"COMPLETE"` with dynamic synthesis summary and limitations
 - Forensic results appear in `analyses[]` with `name` set to:
@@ -381,5 +442,5 @@ Each generated observation includes a unique deterministic ID (`OBS-META-001`, `
   - Noise: `analyses[name=noise].details.visualization_data_url`
   - Frequency: `analyses[name=frequency].details.visualization_data_url`
   - Regional: `analyses[name=regional].details.visualization_data_url`
-- Configure `CORS_ORIGINS` for the frontend developer’s Vite origin
+- Configure `CORS_ORIGINS` with the exact frontend origin; production requires an explicit value
 - Do not modify the `frontend/` tree from the backend agent

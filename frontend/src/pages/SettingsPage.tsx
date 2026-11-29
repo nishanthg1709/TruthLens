@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { useForensic } from '../context/ForensicContext';
-import { getDefaultApiBaseUrl } from '../services/api';
+import { getDefaultApiBaseUrl, validateAnalysisApiBaseUrl } from '../services/api';
 import { ConfirmModal, StatusLabel } from '../components/ui/ForensicPrimitives';
 
 export const SettingsPage: React.FC = () => {
@@ -13,16 +13,30 @@ export const SettingsPage: React.FC = () => {
     realInvestigationsCount,
     realEvidenceCount,
     clearLocalWorkspaceData,
+    hasLegacyWorkspaceData,
+    recoverLegacyWorkspaceData,
+    storageWarning,
     pushToast,
   } = useForensic();
 
   const [apiInput, setApiInput] = useState(settings.apiBaseUrl);
   const [testing, setTesting] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [recoverModalOpen, setRecoverModalOpen] = useState(false);
 
   const handleSaveAndTestApi = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = apiInput.trim().replace(/\/+$/, '') || getDefaultApiBaseUrl();
+    let cleaned: string;
+    try {
+      cleaned = validateAnalysisApiBaseUrl(apiInput.trim() || getDefaultApiBaseUrl());
+    } catch (error) {
+      pushToast({
+        title: 'Backend URL Rejected',
+        description: error instanceof Error ? error.message : 'The configured backend URL is not approved.',
+        tone: 'alert',
+      });
+      return;
+    }
     setApiInput(cleaned);
     updateSettings({ apiBaseUrl: cleaned });
     setTesting(true);
@@ -225,16 +239,37 @@ export const SettingsPage: React.FC = () => {
             <p className="text-tl-muted">
               Workspace preferences and local evidence metadata are cached in browser localStorage, while authenticated case records sync to Firebase Firestore. Uploaded media binaries remain in session memory only and are never written to localStorage.
             </p>
+            {hasLegacyWorkspaceData && (
+              <p className="text-tl-caution">
+                Unscoped legacy workspace data was found. It is not loaded automatically for any account.
+              </p>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => setClearModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-tl-alert/50 bg-tl-alert/10 text-xs font-semibold text-tl-alert hover:bg-tl-alert/20 whitespace-nowrap shrink-0"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Clear Local Data</span>
-          </button>
+          <div className="flex flex-col gap-2 shrink-0">
+            {hasLegacyWorkspaceData && (
+              <button
+                type="button"
+                onClick={() => setRecoverModalOpen(true)}
+                className="px-3.5 py-2 rounded-md border border-tl-cyan/50 bg-tl-cyan/10 text-xs font-semibold text-tl-cyan hover:bg-tl-cyan/20 whitespace-nowrap"
+              >
+                Recover Legacy Data
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setClearModalOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-tl-alert/50 bg-tl-alert/10 text-xs font-semibold text-tl-alert hover:bg-tl-alert/20 whitespace-nowrap"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Local Data</span>
+            </button>
+          </div>
         </div>
+        {storageWarning && (
+          <div role="alert" className="rounded border border-tl-alert/50 bg-tl-alert/10 p-3 text-xs text-tl-alert">
+            {storageWarning} Current in-memory changes remain available for this session, but may be lost when the page closes.
+          </div>
+        )}
       </section>
 
       {/* 5. Accessibility */}
@@ -284,13 +319,24 @@ export const SettingsPage: React.FC = () => {
       <ConfirmModal
         open={clearModalOpen}
         title="Clear All Local Workspace Data"
-        description="This permanently removes all locally stored investigations, evidence metadata, notes, and activity logs from your browser. Demo Mode fixtures are unaffected."
+        description="This permanently removes the current workspace’s locally stored investigations, evidence metadata, notes, and activity logs from this browser. Other account workspaces, legacy recovery data, and Demo Mode fixtures are unaffected."
         confirmLabel="Clear Local Data"
         destructive
         onCancel={() => setClearModalOpen(false)}
         onConfirm={() => {
           clearLocalWorkspaceData();
           setClearModalOpen(false);
+        }}
+      />
+      <ConfirmModal
+        open={recoverModalOpen}
+        title="Recover Legacy Workspace Data"
+        description="Copy the unscoped legacy investigations, evidence metadata, and activity into the currently active workspace? This explicit action may include records created before account isolation. The original legacy data will remain unchanged."
+        confirmLabel="Copy Legacy Data"
+        onCancel={() => setRecoverModalOpen(false)}
+        onConfirm={() => {
+          recoverLegacyWorkspaceData();
+          setRecoverModalOpen(false);
         }}
       />
     </div>

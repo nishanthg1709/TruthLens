@@ -21,6 +21,7 @@ def settings() -> Settings:
         app_name="TruthLens",
         app_version="1.0.0",
         debug=False,
+        firebase_project_id="truthlens-test-project",
         cors_origins=[
             "http://localhost:5173",
             "http://127.0.0.1:5173",
@@ -39,10 +40,23 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
     monkeypatch.setattr("app.main.get_settings", lambda: settings)
     monkeypatch.setattr("app.api.routes.health.get_settings", lambda: settings)
     monkeypatch.setattr("app.api.routes.analyze.get_settings", lambda: settings)
+    monkeypatch.setattr("app.core.auth.firebase_project_id", lambda: settings.firebase_project_id)
     monkeypatch.setattr("app.services.validation.get_settings", lambda: settings)
+    monkeypatch.setattr(
+        "app.core.auth.verify_firebase_id_token",
+        lambda _token, _project_id: {
+            "uid": "test-user",
+            "sub": "test-user",
+            "email_verified": True,
+        },
+    )
+    monkeypatch.setattr("app.api.routes.health.get_firebase_admin_app", lambda _project_id: object())
 
     application = create_app()
-    with TestClient(application) as test_client:
+    with TestClient(
+        application,
+        headers={"Authorization": "Bearer verified-test-token"},
+    ) as test_client:
         yield test_client
 
     get_settings.cache_clear()

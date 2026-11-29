@@ -88,8 +88,10 @@ export const DEMO_IMAGE_ANALYSIS_RESULT: ImageForensicResult = {
   engineVersion: 'Demo Fixture (Sample Schema Preview)',
   source: 'demo_fixture',
   completionStatus: 'Completed',
+  assessmentStatus: 'COMPLETE',
   independentDomainsAvailable: 4,
   regionsRequiringReview: 2,
+  regionsAnalyzed: 16,
   evidenceStrengthDescriptor:
     'Sample Demo Fixture — Multiple localized indicators require human review (not a real backend analysis)',
   summaryObservations: [

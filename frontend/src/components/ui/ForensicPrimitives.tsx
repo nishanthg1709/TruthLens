@@ -17,6 +17,7 @@ export const StatusLabel: React.FC<{
     | EvidenceAnalysisStatus
     | InvestigationStatus
     | 'Connected'
+    | 'Partially Ready'
     | 'Disconnected'
     | 'Checking'
     | 'Planned'
@@ -25,6 +26,11 @@ export const StatusLabel: React.FC<{
     | 'Under Development'
     | 'Not Yet Available'
     | 'Unavailable'
+    | 'Available'
+    | 'Limited'
+    | 'Inconclusive'
+    | 'Incomplete'
+    | 'Not Available'
     | 'Local Tool';
   className?: string;
 }> = ({ status, className = '' }) => {
@@ -33,12 +39,17 @@ export const StatusLabel: React.FC<{
     Analyzed: { color: 'text-tl-success', glyph: '●' },
     Completed: { color: 'text-tl-success', glyph: '●' },
     Connected: { color: 'text-tl-success', glyph: '●' },
+    'Partially Ready': { color: 'text-tl-caution', glyph: '◐' },
     Active: { color: 'text-tl-cyan', glyph: '●' },
     Analyzing: { color: 'text-tl-cyan', glyph: '◐' },
     Checking: { color: 'text-tl-cyan', glyph: '◐' },
     'UI Ready': { color: 'text-tl-ice', glyph: '◆' },
     'Local Tool': { color: 'text-tl-ice', glyph: '◆' },
     'Requires Review': { color: 'text-tl-caution', glyph: '▲' },
+    Inconclusive: { color: 'text-tl-caution', glyph: '△' },
+    Incomplete: { color: 'text-tl-caution', glyph: '◔' },
+    Limited: { color: 'text-tl-caution', glyph: '◔' },
+    'Not Available': { color: 'text-tl-muted', glyph: '○' },
     'In Review': { color: 'text-tl-caution', glyph: '▲' },
     Queued: { color: 'text-tl-caution', glyph: '◔' },
     'Under Development': { color: 'text-tl-muted', glyph: '◌' },
@@ -373,4 +384,3 @@ export const ConfirmModal: React.FC<{
     )}
   </AnimatePresence>
 );
-

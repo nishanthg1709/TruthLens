@@ -7,7 +7,7 @@ import {
   RegionObservation,
 } from '../types/forensics';
 import { generateId, stripSensitiveMetadata } from '../utils/cryptoAndValidation';
-import { fetchWithTimeout, ForensicApiError } from './api';
+import { fetchWithTimeout, ForensicApiError, validateAnalysisApiBaseUrl } from './api';
 
 /**
  * Submits an image file to the FastAPI backend at POST /api/v1/analyze.
@@ -17,9 +17,26 @@ import { fetchWithTimeout, ForensicApiError } from './api';
  */
 export async function submitImageForForensicAnalysis(
   file: File,
-  apiBaseUrl: string
+  apiBaseUrl: string,
+  getIdToken: () => Promise<string | null>
 ): Promise<ImageForensicResult> {
-  const normalizedBase = apiBaseUrl.trim().replace(/\/+$/, '');
+  const normalizedBase = validateAnalysisApiBaseUrl(apiBaseUrl);
+  let token: string | null;
+  try {
+    token = await getIdToken();
+  } catch {
+    throw new ForensicApiError(
+      'Unable to retrieve your Firebase sign-in token. Please sign in again and retry.',
+      'AUTHENTICATION_ERROR'
+    );
+  }
+  if (!token) {
+    throw new ForensicApiError(
+      'Sign in with a verified Firebase account before submitting image evidence.',
+      'AUTH_REQUIRED'
+    );
+  }
+
   const formData = new FormData();
   formData.append('file', file, file.name);
 
@@ -27,6 +44,7 @@ export async function submitImageForForensicAnalysis(
     `${normalizedBase}/api/v1/analyze`,
     {
       method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
       body: formData,
     },
     60000
@@ -34,21 +52,42 @@ export async function submitImageForForensicAnalysis(
 
   if (!response.ok) {
     let detail = `Forensic engine returned HTTP ${response.status}.`;
+    let backendCode: string | null = null;
     try {
-      const errorJson = (await response.json()) as { detail?: string | Array<{ msg?: string }> };
-      if (typeof errorJson.detail === 'string') {
+      const errorJson = toRecord(await response.json());
+      const error = toRecord(errorJson.error);
+      if (typeof error.code === 'string') backendCode = error.code;
+      if (typeof error.message === 'string' && error.message.trim()) {
+        detail = error.message;
+      } else if (typeof errorJson.detail === 'string' && errorJson.detail.trim()) {
         detail = errorJson.detail;
-      } else if (Array.isArray(errorJson.detail) && errorJson.detail[0]?.msg) {
-        detail = errorJson.detail[0].msg;
+      } else if (Array.isArray(errorJson.detail)) {
+        const firstDetail = toRecord(errorJson.detail[0]);
+        if (typeof firstDetail.msg === 'string' && firstDetail.msg.trim()) {
+          detail = firstDetail.msg;
+        }
       }
     } catch {
-      // Keep default status detail
+      // Retain the HTTP status when the server does not return JSON.
+    }
+
+    if (response.status === 401) {
+      detail = 'Your Firebase session is no longer valid. Sign in again, then retry the analysis.';
+    } else if (response.status === 403) {
+      detail = 'A verified email address is required to analyze images.';
     }
 
     throw new ForensicApiError(
       detail,
-      response.status >= 400 && response.status < 500 ? 'VALIDATION_ERROR' : 'SERVER_ERROR',
-      response.status
+      response.status === 401
+        ? 'AUTHENTICATION_ERROR'
+        : response.status === 403
+          ? 'FORBIDDEN'
+          : response.status >= 400 && response.status < 500
+            ? 'VALIDATION_ERROR'
+            : 'SERVER_ERROR',
+      response.status,
+      backendCode
     );
   }
 
@@ -58,6 +97,31 @@ export async function submitImageForForensicAnalysis(
   } catch {
     throw new ForensicApiError(
       'Forensic engine returned a non-JSON payload that could not be parsed.',
+      'INVALID_RESPONSE',
+      response.status
+    );
+  }
+
+  if (raw.success === false) {
+    const error = toRecord(raw.error);
+    throw new ForensicApiError(
+      typeof error.message === 'string' ? error.message : 'Forensic engine reported an unsuccessful analysis.',
+      'INVALID_RESPONSE',
+      response.status,
+      typeof error.code === 'string' ? error.code : null
+    );
+  }
+
+  if (
+    (raw.success !== undefined && raw.success !== true) ||
+    !raw.image_properties ||
+    !Array.isArray(raw.analyses) ||
+    !raw.assessment ||
+    typeof raw.sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/i.test(raw.sha256)
+  ) {
+    throw new ForensicApiError(
+      'Forensic engine returned an incomplete analysis response.',
       'INVALID_RESPONSE',
       response.status
     );
@@ -91,7 +155,20 @@ function toRecord(value: unknown): Record<string, unknown> {
 export function normalizeBackendAnalysisResponse(
   raw: Record<string, unknown>
 ): ImageForensicResult {
-  const analyses = Array.isArray(raw.analyses) ? raw.analyses : [];
+  if (
+    (raw.success !== undefined && raw.success !== true) ||
+    !raw.image_properties ||
+    !Array.isArray(raw.analyses) ||
+    !raw.assessment ||
+    typeof raw.sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/i.test(raw.sha256)
+  ) {
+    throw new ForensicApiError(
+      'Forensic engine returned an incomplete analysis response.',
+      'INVALID_RESPONSE'
+    );
+  }
+  const analyses = raw.analyses;
 
   const modules = new Map<string, Record<string, unknown>>();
   analyses.forEach((item) => {
@@ -118,11 +195,14 @@ export function normalizeBackendAnalysisResponse(
   const { sanitized: sanitizedMetadata, gpsRemoved } = stripSensitiveMetadata(metadataDetails);
 
   const moduleStatus = (name: string): DomainObservationBlock['status'] => {
-    const status = String(getModule(name).status ?? '').toLowerCase();
+    const module = modules.get(name);
+    if (!module) return 'Not Available';
+    const status = String(module.status ?? '').toLowerCase();
     if (['ok', 'completed'].includes(status)) return 'Available';
-    if (['failed', 'unavailable', 'not_implemented'].includes(status)) return 'Not Available';
     if (status === 'skipped') return 'Limited';
-    return Object.keys(getDetails(name)).length > 0 ? 'Available' : 'Not Available';
+    if (status === 'insufficient_data') return 'Inconclusive';
+    if (status === 'failed') return 'Failed';
+    return 'Not Available';
   };
 
   const scalarMetrics = (
@@ -178,8 +258,14 @@ export function normalizeBackendAnalysisResponse(
             : observations.length
               ? `${observations.length} observation(s) returned by the backend for ${title}.`
               : status === 'Available'
-                ? `${title} analysis completed. Review the reported metrics.`
-                : `${title} analysis was not available.`,
+                ? `${title} analysis completed without narrative observations.`
+                : module.summary
+                  ? String(module.summary)
+                  : status === 'Inconclusive'
+                    ? `${title} analysis did not have sufficient evidence for a conclusion.`
+                    : status === 'Failed'
+                      ? `${title} analysis failed.`
+                      : `${title} analysis was not available in the backend response.`,
       observations,
       technicalValues: scalarMetrics(getModuleMetrics(moduleName), details),
       limitations: limitations.length ? limitations : defaultLimitations,
@@ -259,6 +345,7 @@ export function normalizeBackendAnalysisResponse(
     const row = Math.floor(index / 4);
     const col = index % 4;
     const found = regionMap.get(regionId) ?? {};
+    const hasRegionResult = Object.keys(found).length > 0;
     const deviationScore = Number(found.deviation_score);
     const neighborDeviation = Number(found.neighbor_deviation);
     const variation = String(found.variation_level ?? '').toLowerCase();
@@ -302,6 +389,8 @@ export function normalizeBackendAnalysisResponse(
       flagged,
       reviewLevel: flagged
         ? 'Requires Review'
+        : !hasRegionResult
+          ? 'Unavailable'
         : variation === 'elevated'
           ? 'Elevated'
           : deviation !== undefined && Math.abs(deviation) >= 2
@@ -321,6 +410,7 @@ export function normalizeBackendAnalysisResponse(
   });
 
   const regionsRequiringReview = regions.filter((region) => region.flagged).length;
+  const regionsAnalyzed = regions.filter((region) => region.reviewLevel !== 'Unavailable').length;
 
   const metadataValues: Record<string, string | number> = {};
   Object.entries(scalarMetrics(metadataDetails)).forEach(([key, value]) => {
@@ -330,10 +420,13 @@ export function normalizeBackendAnalysisResponse(
   });
   const frequencyDetails = getDetails('frequency');
   const frequencyProfile: FrequencySpectrumPoint[] = [
-    { band: 'Low Frequency', magnitude: Number(frequencyDetails.low_frequency_power ?? frequencyDetails.low_frequency_energy_percent ?? 0) },
-    { band: 'Mid Frequency', magnitude: Number(frequencyDetails.mid_frequency_power ?? frequencyDetails.mid_frequency_energy_percent ?? 0) },
-    { band: 'High Frequency', magnitude: Number(frequencyDetails.high_frequency_power ?? frequencyDetails.high_frequency_energy_percent ?? 0) },
-  ].filter((point) => Number.isFinite(point.magnitude));
+    ['Low Frequency', frequencyDetails.low_frequency_power ?? frequencyDetails.low_frequency_energy_pct],
+    ['Mid Frequency', frequencyDetails.mid_frequency_power ?? frequencyDetails.mid_frequency_energy_pct],
+    ['High Frequency', frequencyDetails.high_frequency_power ?? frequencyDetails.high_frequency_energy_pct],
+  ].flatMap(([band, value]) => {
+    const magnitude = typeof value === 'number' ? value : Number.NaN;
+    return Number.isFinite(magnitude) ? [{ band: String(band), magnitude }] : [];
+  });
 
   const extractImg = (value: unknown): string | null => {
     if (typeof value !== 'string' || !value.trim()) return null;
@@ -380,6 +473,35 @@ export function normalizeBackendAnalysisResponse(
     ...domains.flatMap((domain) => domain.observations),
   ].filter(Boolean);
 
+  const assessmentStatus = ['INCOMPLETE', 'INCONCLUSIVE', 'COMPLETE'].includes(
+    String(assessment.status)
+  )
+    ? (assessment.status as ImageForensicResult['assessmentStatus'])
+    : 'INCOMPLETE';
+  const synthesisStatus = moduleStatus('synthesis');
+  const synthesisRelationship =
+    typeof evidenceSummary.relationship === 'string' ? evidenceSummary.relationship : null;
+  const synthesisSummary =
+    typeof evidenceSummary.synthesis_statement === 'string'
+      ? evidenceSummary.synthesis_statement
+      : typeof synthesis.summary === 'string'
+        ? synthesis.summary
+        : null;
+  const synthesisKeyObservations = Array.isArray(synthesis.key_observations)
+    ? synthesis.key_observations
+        .map((item) => {
+          const obj = toRecord(item);
+          const title = typeof obj.title === 'string' ? obj.title : '';
+          const description = typeof obj.description === 'string' ? obj.description : '';
+          return [title, description].filter(Boolean).join(': ');
+        })
+        .filter(Boolean)
+    : [];
+  const requiredModules = ['metadata', 'ela', 'noise', 'frequency', 'regional', 'synthesis'];
+  const allModulesAvailable = requiredModules.every((name) => moduleStatus(name) === 'Available');
+  const completionStatus =
+    assessmentStatus === 'COMPLETE' && allModulesAvailable ? 'Completed' : 'Partial';
+
   const recommendedManualChecks = [
     'Verify the image against its original source or camera RAW file if available.',
     'Inspect regions marked for review at high magnification.',
@@ -395,21 +517,26 @@ export function normalizeBackendAnalysisResponse(
     properties.size_readable,
   ].filter((value) => typeof value === 'string' && value.length > 0).join(' | ');
 
-  const sha256 = typeof raw.sha256 === 'string' ? raw.sha256 : '';
+  const sha256 = raw.sha256;
 
   const rawAiModel = toRecord(raw.ai_model);
+  const knownModelStatus = ['available', 'unavailable', 'failed'].includes(
+    String(rawAiModel.status)
+  );
   const modelStatus: AIModelStatus = {
-    available: Boolean(rawAiModel.available),
-    status: (['available', 'unavailable', 'failed'].includes(String(rawAiModel.status))
-      ? rawAiModel.status
-      : 'unavailable') as AIModelStatus['status'],
+    available: rawAiModel.available === true && rawAiModel.status === 'available',
+    status: knownModelStatus
+      ? (rawAiModel.status as AIModelStatus['status'])
+      : 'unknown',
     modelName: typeof rawAiModel.model_name === 'string' ? rawAiModel.model_name : null,
     message:
       typeof raw.model_status === 'string'
         ? raw.model_status
         : typeof rawAiModel.message === 'string'
           ? rawAiModel.message
-          : 'AI detection model unavailable — traditional forensic analysis is still active.',
+          : knownModelStatus
+            ? `AI detection model ${String(rawAiModel.status)}.`
+            : 'AI detection model status was not returned by the backend.',
     warning: typeof rawAiModel.warning === 'string' ? rawAiModel.warning : null,
   };
 
@@ -419,21 +546,23 @@ export function normalizeBackendAnalysisResponse(
     isDemoData: false,
     engineVersion: 'TruthLens FastAPI Backend',
     source: 'backend_api',
-    completionStatus: independentDomainsAvailable > 0 ? 'Completed' : 'Partial',
+    completionStatus,
+    assessmentStatus,
     independentDomainsAvailable,
     regionsRequiringReview,
+    regionsAnalyzed,
     modelStatus,
     evidenceStrengthDescriptor:
-      typeof evidenceSummary.relationship === 'string'
-        ? evidenceSummary.relationship.replace(/_/g, ' ')
-        : 'Heuristic forensic indicators available — human review required',
+      synthesisRelationship
+        ? synthesisRelationship.replace(/_/g, ' ')
+        : 'Evidence synthesis was not provided by the backend.',
     summaryObservations: summaryObservations.length
       ? [
           ...(imagePropertiesSummary ? [`Image: ${imagePropertiesSummary}`] : []),
           ...(sha256 ? [`SHA-256: ${sha256}`] : []),
           ...summaryObservations,
         ]
-      : ['Backend returned forensic results. Review each domain and its limitations.'],
+      : [],
     limitations: limitations.length
       ? limitations
       : [
@@ -449,6 +578,16 @@ export function normalizeBackendAnalysisResponse(
     sanitizedMetadata: metadataValues,
     gpsStrippedNotice: gpsRemoved,
     domains,
+    synthesis: {
+      status: synthesisStatus,
+      relationship: synthesisRelationship,
+      summary: synthesisSummary,
+      keyObservations: synthesisKeyObservations,
+      limitations: [
+        ...getModuleLimitations('synthesis'),
+        ...asStringArray(synthesis.limitations),
+      ],
+    },
     regions,
     frequencyProfile,
     visualizations,

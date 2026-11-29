@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from io import BytesIO
 
 from PIL import Image, ImageFile, UnidentifiedImageError
@@ -22,7 +21,7 @@ FORMAT_TO_MIME: dict[str, str] = {
 
 
 def open_image(data: bytes, settings: Settings) -> Image.Image:
-    """Open and fully load an image from bytes with decompression safeguards.
+    """Validate image headers, then fully load a supported image safely.
 
     Args:
         data: Raw uploaded file bytes.
@@ -37,42 +36,59 @@ def open_image(data: bytes, settings: Settings) -> Image.Image:
     if not data:
         raise ValidationFailedError("Empty file rejected.", code="empty_file")
 
-    # Enforce Pillow's decompression-bomb threshold from configuration.
-    previous_limit = Image.MAX_IMAGE_PIXELS
-    Image.MAX_IMAGE_PIXELS = settings.max_pixel_count
-
+    image: Image.Image | None = None
     try:
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", Image.DecompressionBombWarning)
-                image = Image.open(BytesIO(data))
-                # Force full decode so corrupt payloads fail here, not later.
-                image.load()
-        except Image.DecompressionBombError as exc:
+        image = Image.open(BytesIO(data))
+        image_format = (image.format or "").upper()
+        if image_format == "JPG":
+            image_format = "JPEG"
+        if image_format not in settings.supported_formats:
             raise ValidationFailedError(
-                "Image exceeds the maximum allowed pixel count "
-                f"({settings.max_pixel_count:,} pixels).",
-                code="decompression_bomb",
-            ) from exc
-        except Image.DecompressionBombWarning as exc:
-            # Treat warnings as hard failures for forensic safety.
+                f"Unsupported image format '{image_format or 'unknown'}'. "
+                "Supported formats: JPEG, PNG, WEBP.",
+                code="unsupported_format",
+            )
+
+        width, height = image.size
+        if width > settings.max_image_dimension or height > settings.max_image_dimension:
             raise ValidationFailedError(
-                "Image triggered a decompression-bomb warning and was rejected.",
-                code="decompression_bomb",
-            ) from exc
-        except UnidentifiedImageError as exc:
+                f"Image dimensions {width}x{height} exceed the maximum "
+                f"allowed dimension of {settings.max_image_dimension} pixels.",
+                code="dimension_limit",
+            )
+        if width * height > settings.max_pixel_count:
             raise ValidationFailedError(
-                "File is not a recognized image format.",
-                code="unrecognized_image",
-            ) from exc
-        except OSError as exc:
-            raise ValidationFailedError(
-                "Image data is corrupt or could not be decoded.",
-                code="corrupt_image",
-            ) from exc
+                f"Image pixel count {width * height:,} exceeds the maximum "
+                f"allowed {settings.max_pixel_count:,} pixels.",
+                code="pixel_limit",
+            )
+        image.load()
         return image
-    finally:
-        Image.MAX_IMAGE_PIXELS = previous_limit
+    except ValidationFailedError:
+        if image is not None:
+            image.close()
+        raise
+    except Image.DecompressionBombError as exc:
+        if image is not None:
+            image.close()
+        raise ValidationFailedError(
+            "Image exceeds the maximum allowed pixel count.",
+            code="decompression_bomb",
+        ) from exc
+    except UnidentifiedImageError as exc:
+        if image is not None:
+            image.close()
+        raise ValidationFailedError(
+            "File is not a recognized image format.",
+            code="unrecognized_image",
+        ) from exc
+    except (OSError, ValueError) as exc:
+        if image is not None:
+            image.close()
+        raise ValidationFailedError(
+            "Image data is corrupt or could not be decoded.",
+            code="corrupt_image",
+        ) from exc
 
 
 def mime_for_format(image_format: str | None) -> str | None:

@@ -13,6 +13,16 @@ class HealthResponse(BaseModel):
     version: str
 
 
+class ReadinessResponse(BaseModel):
+    """Public readiness that does not overstate live Firebase verification."""
+
+    status: Literal["partial"]
+    process_status: Literal["healthy"]
+    analysis_status: Literal["available"]
+    authentication_status: Literal["configured_unverified"]
+    protected_analysis_ready: Literal[False]
+
+
 class ImageProperties(BaseModel):
     """Validated image identity and basic properties."""
 

@@ -2,8 +2,8 @@
 
 ## 1. Data Invariants
 1. **Default Deny**: All unspecified Firestore paths are denied for read and write.
-2. **PII Isolation**: `/users/{userId}` holds private email and investigator metadata; only the verified owner (`request.auth.uid == userId && request.auth.token.email_verified == true`) may read, create, update, or delete their own profile. Blanket `list` on `/users` is strictly denied.
-3. **Master Gate & Owner Scoping**: `/users/{userId}/cases/{caseId}` requires the parent `/users/{userId}` document to exist on create/update (verified via `exists()`) and strictly enforces `userId == request.auth.uid` and `ownerId == request.auth.uid`.
+2. **PII Isolation**: `/users/{userId}` holds private email and investigator metadata; only an owner with the Firebase ID-token claim `request.auth.token.email_verified == true` may read, create, update, or delete their own profile. Email/password registration sends a verification email; Firestore access remains denied until Firebase issues a token with the verified claim. Google and other providers are accepted only when that claim is true. Blanket `list` on `/users` is strictly denied.
+3. **Master Gate & Owner Scoping**: `/users/{userId}/cases/{caseId}` requires a verified-email token, requires the parent `/users/{userId}` document to exist on create/update (verified via `exists()`), and strictly enforces `userId == request.auth.uid` and `ownerId == request.auth.uid`.
 4. **Temporal & Field Immutability**: `createdAt` must equal `request.time` on create and remain immutable on update; `updatedAt` must equal `request.time` on create and update; `uid`, `id`, and `ownerId` are immutable.
 5. **Terminal State Lock**: Once a case's `status` becomes `'Archived'`, no further updates are permitted.
 6. **Strict Schema & Bounds**: Every string has `.size()` bounds, IDs match `^[a-zA-Z0-9_\-]+$`, and `keys().hasAll(...) && keys().hasOnly(...)` / `affectedKeys().hasOnly(...)` block shadow fields.

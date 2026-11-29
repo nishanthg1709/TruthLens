@@ -4,8 +4,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import analyze, health
+from app.core.body_limit import RequestBodyLimitMiddleware
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
+from app.core.request_limits import AnalysisProtection
 
 
 def create_app() -> FastAPI:
@@ -28,6 +30,15 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json",
     )
 
+    app.state.analysis_protection = AnalysisProtection(
+        requests=settings.analysis_rate_limit_requests,
+        window_seconds=settings.analysis_rate_limit_window_seconds,
+        max_concurrent=settings.analysis_max_concurrent,
+    )
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_bytes=settings.max_upload_bytes + settings.max_request_body_overhead_bytes,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

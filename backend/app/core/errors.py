@@ -87,6 +87,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=_error_body(code="http_error", message=message),
+            headers=exc.headers,
         )
 
     @app.exception_handler(Exception)

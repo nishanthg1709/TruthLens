@@ -12,7 +12,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
@@ -141,7 +141,7 @@ service cloud.firestore {
 
     // Collection: Investigator Profiles (PII Isolated, Strictly Owner-Only)
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow get: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
       allow list: if false;
 
       allow create: if isVerifiedUser()
@@ -172,13 +172,13 @@ service cloud.firestore {
 
       // Subcollection: Investigator Cases (Master Gate + Owner Enforced)
       match /cases/{caseId} {
-        allow get: if isSignedIn()
+        allow get: if isVerifiedUser()
           && isValidId(userId)
           && isValidId(caseId)
           && isOwner(userId)
           && existing().ownerId == request.auth.uid;
 
-        allow list: if isSignedIn()
+        allow list: if isVerifiedUser()
           && isValidId(userId)
           && isOwner(userId)
           && resource.data.ownerId == request.auth.uid;

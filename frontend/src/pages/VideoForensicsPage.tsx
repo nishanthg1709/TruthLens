@@ -15,6 +15,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { useForensic } from '../context/ForensicContext';
+import { useAuth } from '../context/AuthContext';
 import { submitImageForForensicAnalysis } from '../services/imageAnalysisService';
 import { ImageForensicResult } from '../types/forensics';
 import { calculateSha256, formatFileSize } from '../utils/cryptoAndValidation';
@@ -33,6 +34,7 @@ interface ExtractedFrame {
 
 export const VideoForensicsPage: React.FC = () => {
   const { settings, pushToast } = useForensic();
+  const { getIdToken } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -216,7 +218,11 @@ export const VideoForensicsPage: React.FC = () => {
     });
 
     try {
-      const result = await submitImageForForensicAnalysis(frameFile, settings.apiBaseUrl);
+      const result = await submitImageForForensicAnalysis(
+        frameFile,
+        settings.apiBaseUrl,
+        getIdToken
+      );
       setExtractedFrames((prev) =>
         prev.map((f) => (f.id === frame.id ? { ...f, status: 'completed', result } : f))
       );
