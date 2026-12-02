@@ -12,9 +12,16 @@ ASGISend = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 class RequestBodyLimitMiddleware:
-    def __init__(self, app: Any, *, max_body_bytes: int) -> None:
+    def __init__(
+        self,
+        app: Any,
+        *,
+        max_body_bytes: int,
+        path_limits: dict[str, int] | None = None,
+    ) -> None:
         self.app = app
         self.max_body_bytes = max_body_bytes
+        self.path_limits = path_limits
 
     async def __call__(
         self,
@@ -22,10 +29,16 @@ class RequestBodyLimitMiddleware:
         receive: ASGIReceive,
         send: ASGISend,
     ) -> None:
+        path = scope.get("path")
+        limit = (
+            self.path_limits.get(path)
+            if self.path_limits is not None
+            else (self.max_body_bytes if path == "/api/v1/analyze" else None)
+        )
         if (
             scope.get("type") != "http"
             or scope.get("method") != "POST"
-            or scope.get("path") != "/api/v1/analyze"
+            or limit is None
         ):
             await self.app(scope, receive, send)
             return
@@ -39,7 +52,7 @@ class RequestBodyLimitMiddleware:
                 declared_length = int(content_lengths[0])
             except (TypeError, ValueError):
                 declared_length = None
-            if declared_length is not None and declared_length > self.max_body_bytes:
+            if declared_length is not None and declared_length > limit:
                 await self._send_too_large(scope, receive, send)
                 return
 
@@ -52,7 +65,7 @@ class RequestBodyLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received_bytes += len(message.get("body", b""))
-                if received_bytes > self.max_body_bytes:
+                if received_bytes > limit:
                     request_too_large = True
                     raise RequestBodyTooLarge
             return message

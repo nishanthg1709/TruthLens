@@ -231,7 +231,7 @@ export function exportForensicReportPdf(
     addSectionHeading('10', 'Cross-Modal Observations');
     const mediaTypes = Array.from(new Set(selectedEvidence.map((e) => e.mediaType)));
     addParagraph(
-      `Modalities represented: ${mediaTypes.length > 0 ? mediaTypes.join(', ').toUpperCase() : 'None'}. Automated cross-modal correlation engine is planned; any cross-source relationships documented here reflect investigator contextual review only. Correlated indicators derived from a single signal must not be treated as independent confirmation.`
+      `Modalities represented: ${mediaTypes.length > 0 ? mediaTypes.join(', ').toUpperCase() : 'None'}. Cross-modal correlation and pairwise evidence comparison outputs document analytical consistency and deltas without establishing proof of authenticity. Correlated indicators derived from a single signal must not be treated as independent confirmation.`
     );
   }
 

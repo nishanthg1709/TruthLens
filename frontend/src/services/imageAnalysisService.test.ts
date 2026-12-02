@@ -294,3 +294,99 @@ test('distinguishes HTTP 401 and 403 from other client errors', async () => {
     );
   }
 });
+
+test('extracts visualizations, frequency profile, and sanitizes GPS from metadata', () => {
+  const raw = {
+    ...makeAnalysisResponse(),
+    analyses: [
+      {
+        name: 'metadata',
+        status: 'completed',
+        metrics: { camera_make: 'Canon', camera_model: 'EOS R5' },
+        details: {
+          camera_make: 'Canon',
+          camera_model: 'EOS R5',
+          gps_latitude: '37.7749 N',
+          gps_longitude: '122.4194 W',
+          altitude: 45.2,
+        },
+        observations: ['Camera model identified.'],
+      },
+      {
+        name: 'ela',
+        status: 'completed',
+        metrics: { mean_difference: 3.45 },
+        details: {
+          difference_image_data_url: 'data:image/png;base64,elaMockData',
+        },
+        observations: ['ELA computed.'],
+      },
+      {
+        name: 'noise',
+        status: 'completed',
+        metrics: { residual_std: 1.25 },
+        details: {
+          visualization_data_url: 'data:image/png;base64,noiseMockData',
+        },
+        observations: ['Noise residual computed.'],
+      },
+      {
+        name: 'frequency',
+        status: 'completed',
+        metrics: { spectral_centroid: 0.35 },
+        details: {
+          low_frequency_power: 125000,
+          mid_frequency_power: 45000,
+          high_frequency_power: 8200,
+          visualization_data_url: 'data:image/png;base64,freqMockData',
+        },
+        observations: ['2D FFT spectrum computed.'],
+      },
+      {
+        name: 'regional',
+        status: 'completed',
+        metrics: { max_deviation_score: 1.8 },
+        details: {
+          visualization_data_url: 'data:image/png;base64,regionalMockData',
+          regional_anomalies: [
+            { row: 0, col: 0, deviation_score: 1.2, variation_level: 'Nominal' },
+          ],
+        },
+        observations: ['16 spatial regions evaluated.'],
+      },
+      {
+        name: 'synthesis',
+        status: 'completed',
+        metrics: {},
+        details: {
+          evidence_summary: {
+            relationship: 'consistent',
+            synthesis_statement: 'Multi-domain analysis complete.',
+          },
+        },
+        observations: ['Synthesis complete.'],
+      },
+    ],
+  };
+
+  const normalized = normalizeBackendAnalysisResponse(raw);
+
+  // Visualizations
+  assert.equal(normalized.visualizations.elaDataUrl, 'data:image/png;base64,elaMockData');
+  assert.equal(normalized.visualizations.noiseDataUrl, 'data:image/png;base64,noiseMockData');
+  assert.equal(normalized.visualizations.frequencyDataUrl, 'data:image/png;base64,freqMockData');
+  assert.equal(normalized.visualizations.regionalHeatmapDataUrl, 'data:image/png;base64,regionalMockData');
+
+  // Frequency spectrum points
+  assert.equal(normalized.frequencyProfile.length, 3);
+  assert.equal(normalized.frequencyProfile[0].band, 'Low Frequency');
+  assert.equal(normalized.frequencyProfile[0].magnitude, 125000);
+
+  // Metadata sanitization: GPS coordinates stripped
+  assert.equal(normalized.sanitizedMetadata.camera_make, 'Canon');
+  assert.equal(normalized.sanitizedMetadata.camera_model, 'EOS R5');
+  assert.equal('gps_latitude' in normalized.sanitizedMetadata, false);
+  assert.equal('gps_longitude' in normalized.sanitizedMetadata, false);
+  assert.equal('altitude' in normalized.sanitizedMetadata, false);
+  assert.equal(normalized.gpsStrippedNotice, true);
+});

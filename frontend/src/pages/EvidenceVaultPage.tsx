@@ -162,7 +162,7 @@ export const EvidenceVaultPage: React.FC = () => {
           hashOrigin: sha256 ? 'local_sha256' : 'unavailable',
           dimensions,
           previewUrl,
-          analysisStatus: mediaType === 'image' ? 'Unanalyzed' : 'Engine Unavailable',
+          analysisStatus: 'Unanalyzed',
           notes: [],
           custodyLog: [
             {

@@ -359,3 +359,60 @@ def test_analysis_timeout_keeps_capacity_slot_until_worker_finishes(
     assert client.get("/ready").status_code == 200
     time.sleep(0.3)
     assert client.app.state.analysis_protection.active_analyses == 0
+
+
+def test_analyze_jpeg_with_exif_gps_strips_coordinates_and_identifies_camera(
+    client: TestClient,
+) -> None:
+    from tests.conftest import make_jpeg_with_exif
+
+    data = make_jpeg_with_exif(
+        make="Canon",
+        model="EOS R5",
+        software="Digital Photo Professional",
+        include_gps=True,
+    )
+    response = client.post(
+        "/api/v1/analyze",
+        files={"file": ("canon-sample.jpg", data, "image/jpeg")},
+        headers={"Authorization": "Bearer test-firebase-token"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    metadata_item = next(a for a in payload["analyses"] if a["name"] == "metadata")
+    assert metadata_item["status"] == "completed"
+    details = metadata_item["details"]
+    assert details["camera_make"] == "Canon"
+    assert details["camera_model"] == "EOS R5"
+    assert details["exif_present"] is True
+    assert details["gps_present"] is True
+    # Confirm exact GPS coordinates are NEVER exposed in response payload
+    assert "latitude" not in details
+    assert "longitude" not in details
+    assert "coordinates" not in details
+    assert "gps_latitude" not in details
+    assert "gps_longitude" not in details
+    # Coordinate values must not appear in observations
+    for obs in metadata_item["observations"]:
+        assert "deg" not in obs.lower()
+        assert "°" not in obs
+
+
+def test_analyze_webp_image_handling(client: TestClient) -> None:
+    data = make_image_bytes(fmt="WEBP", size=(64, 64), color=(120, 80, 200))
+    response = client.post(
+        "/api/v1/analyze",
+        files={"file": ("sample.webp", data, "image/webp")},
+        headers={"Authorization": "Bearer test-firebase-token"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["image_properties"]["format"] == "WEBP"
+
+    analysis_map = {a["name"]: a for a in payload["analyses"]}
+    assert analysis_map["ela"]["status"] == "unavailable"
+    assert analysis_map["noise"]["status"] == "completed"
+    assert analysis_map["frequency"]["status"] == "completed"
+    assert analysis_map["regional"]["status"] == "completed"
+    assert analysis_map["synthesis"]["status"] == "completed"
+    assert payload["assessment"]["status"] == "COMPLETE"

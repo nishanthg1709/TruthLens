@@ -575,7 +575,7 @@ export function normalizeBackendAnalysisResponse(
       'Camera HDR, computational photography, sharpening, or denoising.',
       'Natural scene lighting, edges, or texture differences.',
     ],
-    sanitizedMetadata: metadataValues,
+    sanitizedMetadata,
     gpsStrippedNotice: gpsRemoved,
     domains,
     synthesis: {

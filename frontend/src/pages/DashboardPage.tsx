@@ -61,9 +61,11 @@ export const DashboardPage: React.FC = () => {
         title: 'Video Forensics',
         to: '/video-forensics',
         summary:
-          'Planned module for video frame analysis, temporal consistency, and video integrity examination. Analysis engine under development.',
-        status: 'Under Development',
-        operational: false,
+          backendHealth.status === 'connected'
+            ? 'Operational FastAPI backend engine for video container validation, deterministic frame sampling, and temporal continuity analysis.'
+            : 'Interface operational with local SHA-256 custody; FastAPI backend video engine currently standby or unreachable.',
+        status: backendHealth.status === 'connected' ? 'Operational' : 'Engine Unavailable',
+        operational: true,
         icon: Film,
       },
       {
@@ -72,9 +74,11 @@ export const DashboardPage: React.FC = () => {
         title: 'Audio Forensics',
         to: '/audio-forensics',
         summary:
-          'Planned module for synthetic speech detection, waveform examination, and acoustic integrity analysis. Acoustic engine under development.',
-        status: 'Under Development',
-        operational: false,
+          backendHealth.status === 'connected'
+            ? 'Operational FastAPI backend engine for 32-bit floating-point waveform dynamics, 2D spectral FFT distribution, and temporal continuity analysis.'
+            : 'Interface operational with local SHA-256 custody; FastAPI backend audio engine currently standby or unreachable.',
+        status: backendHealth.status === 'connected' ? 'Operational' : 'Engine Unavailable',
+        operational: true,
         icon: AudioWaveform,
       },
       {
@@ -83,9 +87,11 @@ export const DashboardPage: React.FC = () => {
         title: 'Cross-Modal Analysis',
         to: '/cross-modal',
         summary:
-          'Future verification layer comparing consistency across visual, audio, and contextual evidence. Pipeline not yet available.',
-        status: 'Not Yet Available',
-        operational: false,
+          backendHealth.status === 'connected'
+            ? 'Operational FastAPI correlation engine synthesizing image-video perceptual frame matching, authenticated audio-visual sync, and incident chronology.'
+            : 'Cross-modal correlation interface ready; FastAPI backend engine currently standby or unreachable.',
+        status: backendHealth.status === 'connected' ? 'Operational' : 'Engine Unavailable',
+        operational: true,
         icon: Network,
       },
       {
@@ -94,9 +100,11 @@ export const DashboardPage: React.FC = () => {
         title: 'Text & Context Notes',
         to: '/text-analysis',
         summary:
-          'Client-side browser utility for side-by-side statement diffing and manual claim logging. Operates locally with no automated AI verdicts.',
-        status: 'Local Tool',
-        operational: false,
+          backendHealth.status === 'connected'
+            ? 'Operational FastAPI UTF-8 forensic inspector (hashes, Unicode/BiDi anomalies, timestamps, passive URLs) plus local side-by-side claim diffing.'
+            : 'Local side-by-side comparison available; FastAPI backend text forensic engine currently standby or unreachable.',
+        status: backendHealth.status === 'connected' ? 'Operational' : 'Engine Unavailable',
+        operational: true,
         icon: Type,
       },
       {
@@ -105,9 +113,11 @@ export const DashboardPage: React.FC = () => {
         title: 'Evidence Comparison',
         to: '/comparison',
         summary:
-          'Client-side visual comparator for side-by-side image overlay, opacity blending, and in-browser Web Crypto SHA-256 hash comparison.',
-        status: 'Local Tool',
-        operational: false,
+          backendHealth.status === 'connected'
+            ? 'Operational same-modality and cross-modal comparison engine alongside synchronized visual overlay, diff, and playback tools.'
+            : 'Local visual overlay and hash tools active; FastAPI structured comparison engine currently standby or unreachable.',
+        status: backendHealth.status === 'connected' ? 'Operational' : 'Engine Unavailable',
+        operational: true,
         icon: Columns2,
       },
     ],

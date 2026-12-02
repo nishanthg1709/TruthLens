@@ -65,7 +65,6 @@ const ALL_DESTINATIONS: RouteDestination[] = [
     section: 'labs',
     icon: Film,
     keywords: 'video frame temporal integrity manipulation',
-    devStatus: 'Under Development',
   },
   {
     label: 'Audio Forensics Lab',
@@ -74,7 +73,6 @@ const ALL_DESTINATIONS: RouteDestination[] = [
     section: 'labs',
     icon: AudioWaveform,
     keywords: 'audio waveform synthetic speech manipulation integrity',
-    devStatus: 'Under Development',
   },
   {
     label: 'Text & Context Analysis',
@@ -91,7 +89,6 @@ const ALL_DESTINATIONS: RouteDestination[] = [
     section: 'labs',
     icon: Network,
     keywords: 'cross modal correlation multimodal verification',
-    devStatus: 'Not Yet Available',
   },
   {
     label: 'Evidence Comparison',
