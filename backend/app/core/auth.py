@@ -83,7 +83,12 @@ def verify_firebase_id_token(token: str, project_id: str) -> dict[str, Any]:
 
     try:
         return auth.verify_id_token(token, app=app, check_revoked=True)
-    except auth.FirebaseAuthError as exc:
+    except (
+        auth.InvalidIdTokenError,
+        auth.ExpiredIdTokenError,
+        auth.RevokedIdTokenError,
+        auth.UserDisabledError,
+    ) as exc:
         raise InvalidFirebaseToken("Firebase rejected the ID token.") from exc
     except exceptions.FirebaseError as exc:
         raise FirebaseAuthUnavailable("Firebase token verification is unavailable.") from exc

@@ -262,3 +262,23 @@ def test_asgi_multipart_body_limit_precedes_route_and_allows_bounded_upload(
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
         assert client.get("/ready").status_code == 200
+
+
+def test_all_post_analysis_routes_have_body_size_bounds() -> None:
+    app = create_app()
+    # Build ASGI middleware stack so user_middleware options are populated
+    app.build_middleware_stack()
+    limit_middleware = next(
+        m for m in app.user_middleware if m.cls is RequestBodyLimitMiddleware
+    )
+    path_limits = limit_middleware.kwargs["path_limits"]
+    for route_path in (
+        "/api/v1/analyze",
+        "/api/v1/analyze/video",
+        "/api/v1/analyze/audio",
+        "/api/v1/analyze/text",
+        "/api/v1/cross-modal/correlate",
+        "/api/v1/compare",
+    ):
+        assert route_path in path_limits
+        assert path_limits[route_path] > 0

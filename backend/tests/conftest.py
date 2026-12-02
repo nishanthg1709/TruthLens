@@ -40,8 +40,15 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
     monkeypatch.setattr("app.main.get_settings", lambda: settings)
     monkeypatch.setattr("app.api.routes.health.get_settings", lambda: settings)
     monkeypatch.setattr("app.api.routes.analyze.get_settings", lambda: settings)
+    monkeypatch.setattr("app.api.routes.video_analyze.get_settings", lambda: settings)
+    monkeypatch.setattr("app.api.routes.audio_analyze.get_settings", lambda: settings)
+    monkeypatch.setattr("app.api.routes.text_analyze.get_settings", lambda: settings)
+    monkeypatch.setattr("app.api.routes.compare.get_settings", lambda: settings)
+    monkeypatch.setattr("app.api.routes.cross_modal.get_settings", lambda: settings)
     monkeypatch.setattr("app.core.auth.firebase_project_id", lambda: settings.firebase_project_id)
     monkeypatch.setattr("app.services.validation.get_settings", lambda: settings)
+    monkeypatch.setattr("app.services.video_validation.get_settings", lambda: settings)
+    monkeypatch.setattr("app.services.audio_validation.get_settings", lambda: settings)
     monkeypatch.setattr(
         "app.core.auth.verify_firebase_id_token",
         lambda _token, _project_id: {
@@ -129,3 +136,106 @@ def make_jpeg_with_exif(
     buffer = BytesIO()
     image.save(buffer, format="JPEG", quality=90, exif=exif_bytes)
     return buffer.getvalue()
+
+
+def make_video_bytes(
+    duration: float = 1.0,
+    size: tuple[int, int] = (160, 120),
+    fps: int = 10,
+    container: str = "mp4",
+) -> bytes:
+    """Generate synthetic video bytes in memory using ffmpeg."""
+    import shutil
+    import subprocess
+
+    resolved = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+    cmd = [
+        resolved,
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        f"testsrc=duration={duration}:size={size[0]}x{size[1]}:rate={fps}",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "frag_keyframe+empty_moov+default_base_moof",
+        "-f",
+        container,
+        "-",
+    ]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    return proc.stdout
+
+
+def make_audio_bytes(
+    duration: float = 1.0,
+    sample_rate: int = 44100,
+    frequency: float = 440.0,
+    channels: int = 1,
+    amplitude: float = 0.5,
+    fmt: str = "wav",
+    amplitude_right: float | None = None,
+) -> bytes:
+    """Generate synthetic audio bytes in memory."""
+    import math
+    import shutil
+    import struct
+    import subprocess
+    import wave
+
+    n_samples = max(1, int(duration * sample_rate))
+    wav_buf = BytesIO()
+    with wave.open(wav_buf, "wb") as wf:
+        wf.setnchannels(channels)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        raw_frames = bytearray()
+        amp_r = amplitude if amplitude_right is None else amplitude_right
+        for i in range(n_samples):
+            if frequency > 0:
+                val_l = int(amplitude * 32767.0 * math.sin(2.0 * math.pi * frequency * i / sample_rate))
+                val_r = int(amp_r * 32767.0 * math.sin(2.0 * math.pi * frequency * i / sample_rate))
+            else:
+                val_l = 0
+                val_r = 0
+            clamped_l = max(-32768, min(32767, val_l))
+            clamped_r = max(-32768, min(32767, val_r))
+
+            if channels == 1:
+                raw_frames.extend(struct.pack("<h", clamped_l))
+            elif channels == 2:
+                raw_frames.extend(struct.pack("<hh", clamped_l, clamped_r))
+            else:
+                for _ in range(channels):
+                    raw_frames.extend(struct.pack("<h", clamped_l))
+        wf.writeframes(raw_frames)
+
+    wav_bytes = wav_buf.getvalue()
+    fmt_lower = fmt.lower()
+    if fmt_lower == "wav":
+        return wav_bytes
+
+    # Convert to other formats via ffmpeg
+    resolved = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+    cmd = [
+        resolved,
+        "-y",
+        "-f",
+        "wav",
+        "-i",
+        "-",
+        "-f",
+        fmt_lower,
+        "-",
+    ]
+    proc = subprocess.run(
+        cmd,
+        input=wav_bytes,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+    )
+    return proc.stdout

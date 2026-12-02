@@ -164,7 +164,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
         dimensions,
         previewUrl,
         textContent,
-        analysisStatus: mediaType === 'image' ? 'Unanalyzed' : 'Engine Unavailable',
+        analysisStatus: 'Unanalyzed',
         notes: [],
         custodyLog: [
           {
@@ -463,9 +463,11 @@ export const InvestigationWorkspacePage: React.FC = () => {
                   <span>
                     {selectedEvidence.mediaType === 'image'
                       ? 'Open in Image Forensics'
-                      : selectedEvidence.mediaType === 'text'
-                        ? 'Open in Text Analysis'
-                        : `View ${selectedEvidence.mediaType.charAt(0).toUpperCase() + selectedEvidence.mediaType.slice(1)} Module Status`}
+                      : selectedEvidence.mediaType === 'video'
+                        ? 'Open in Video Forensics'
+                        : selectedEvidence.mediaType === 'audio'
+                          ? 'Open in Audio Forensics'
+                          : 'Open in Text Analysis'}
                   </span>
                   <ExternalLink className="w-3 h-3" />
                 </button>
@@ -499,7 +501,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
                             />
                           ) : (
                             <div className="p-8 text-center text-xs text-tl-muted">
-                              Video binary not loaded in this session. Note: Video Forensics analysis is currently under development.
+                              Video binary not loaded in this browser session. Open Video Forensics to upload and inspect frames/temporal transitions.
                             </div>
                           )
                         ) : selectedEvidence.mediaType === 'audio' ? (
@@ -508,7 +510,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
                               <audio src={selectedEvidence.previewUrl} controls className="w-full" />
                             ) : (
                               <p className="text-xs text-tl-muted">
-                                Audio binary not loaded in this session. Note: Audio Forensics analysis is currently under development.
+                                Audio binary not loaded in this browser session. Open Audio Forensics to upload and inspect waveform/spectral dynamics.
                               </p>
                             )}
                             <div className="font-mono text-[11px] text-tl-muted">
@@ -526,7 +528,7 @@ export const InvestigationWorkspacePage: React.FC = () => {
                         <div className="rounded-md border border-tl-border bg-tl-bg-secondary p-3.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-tl-text">
-                              Attached Analysis Summary
+                              Attached Image Analysis Summary
                             </span>
                             <span className="font-mono text-[11px] text-tl-cyan">
                               {selectedEvidence.analysisResult.analysisId}
@@ -537,6 +539,54 @@ export const InvestigationWorkspacePage: React.FC = () => {
                               <li key={idx}>{obs}</li>
                             ))}
                           </ul>
+                        </div>
+                      )}
+
+                      {selectedEvidence.videoAnalysis && (
+                        <div className="rounded-md border border-tl-border bg-tl-bg-secondary p-3.5 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-tl-text">
+                              Attached Video Analysis Summary
+                            </span>
+                            <span className="font-mono text-[11px] text-tl-cyan">
+                              {selectedEvidence.videoAnalysis.assessment.status}
+                            </span>
+                          </div>
+                          <p className="text-xs text-tl-muted">
+                            {selectedEvidence.videoAnalysis.assessment.summary}
+                          </p>
+                        </div>
+                      )}
+
+                      {selectedEvidence.audioAnalysis && (
+                        <div className="rounded-md border border-tl-border bg-tl-bg-secondary p-3.5 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-tl-text">
+                              Attached Audio Analysis Summary
+                            </span>
+                            <span className="font-mono text-[11px] text-tl-cyan">
+                              {selectedEvidence.audioAnalysis.analysis_id} · {selectedEvidence.audioAnalysis.assessment.status}
+                            </span>
+                          </div>
+                          <p className="text-xs text-tl-muted">
+                            {selectedEvidence.audioAnalysis.assessment.summary}
+                          </p>
+                        </div>
+                      )}
+
+                      {selectedEvidence.textAnalysis && (
+                        <div className="rounded-md border border-tl-border bg-tl-bg-secondary p-3.5 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-tl-text">
+                              Attached Text Forensics Summary
+                            </span>
+                            <span className="font-mono text-[11px] text-tl-cyan">
+                              {selectedEvidence.textAnalysis.analysis_id} · {selectedEvidence.textAnalysis.assessment.status}
+                            </span>
+                          </div>
+                          <p className="text-xs text-tl-muted">
+                            {selectedEvidence.textAnalysis.assessment.summary}
+                          </p>
                         </div>
                       )}
                     </motion.div>

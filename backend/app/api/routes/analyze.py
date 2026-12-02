@@ -15,6 +15,7 @@ from app.models.schemas import (
     ImageProperties,
 )
 from app.services.ai_model import check_ai_model_status, run_ai_detection
+from app.services.cross_modal import compute_image_dhash_from_bytes
 from app.services.ela import build_ela_analysis
 from app.services.frequency import build_frequency_analysis
 from app.services.hashing import compute_sha256
@@ -73,6 +74,7 @@ def _analyze_image_data(
         ela_analysis=ela_analysis,
         noise_analysis=noise_analysis,
     )
+    dhash_val = compute_image_dhash_from_bytes(data)
     properties = ImageProperties(
         filename=validated.filename,
         format=validated.format,
@@ -85,6 +87,7 @@ def _analyze_image_data(
         pixel_count=validated.pixel_count,
         mode=validated.mode,
         has_transparency=validated.has_transparency,
+        perceptual_hash=dhash_val,
     )
     synthesis_analysis = build_synthesis_analysis(
         analyses=[
@@ -120,6 +123,7 @@ def _analyze_image_data(
         application="TruthLens",
         phase="phase_3",
         image_properties=properties,
+        perceptual_hash=dhash_val,
         sha256=digest,
         analyses=[
             metadata_analysis,

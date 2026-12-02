@@ -30,10 +30,10 @@ const CATEGORIES: InvestigationCategory[] = [
 
 const MODULES = [
   { id: 'Image Forensics', note: 'Operational — FastAPI backend connected' },
-  { id: 'Text & Context', note: 'Local Tool — client-side lexical comparison' },
-  { id: 'Video Forensics', note: 'Under Development — engine not yet available' },
-  { id: 'Audio Forensics', note: 'Under Development — engine not yet available' },
-  { id: 'Cross-Modal Analysis', note: 'Not Yet Available — engine planned' },
+  { id: 'Text & Context', note: 'Operational — FastAPI backend + local diff' },
+  { id: 'Video Forensics', note: 'Operational — FastAPI backend connected' },
+  { id: 'Audio Forensics', note: 'Operational — FastAPI backend connected' },
+  { id: 'Cross-Modal Analysis', note: 'Operational — FastAPI correlation engine' },
 ];
 
 interface PendingEvidence {
@@ -126,7 +126,7 @@ export const NewInvestigationPage: React.FC = () => {
           dimensions,
           previewUrl,
           textContent,
-          analysisStatus: mediaType === 'image' ? 'Unanalyzed' : 'Engine Unavailable',
+          analysisStatus: 'Unanalyzed',
           notes: [],
           custodyLog: [
             {

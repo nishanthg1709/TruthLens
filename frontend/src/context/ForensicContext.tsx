@@ -23,12 +23,15 @@ import { checkBackendHealth } from '../services/healthService';
 import {
   ActivityFeedItem,
   AppSettings,
+  AudioForensicResult,
   BackendHealthState,
   EvidenceItem,
   ImageForensicResult,
   Investigation,
   InvestigatorNote,
+  TextForensicResult,
   ToastMessage,
+  VideoForensicResult,
 } from '../types/forensics';
 import { generateId } from '../utils/cryptoAndValidation';
 import {
@@ -99,6 +102,10 @@ interface ForensicContextValue {
 
   addEvidenceItem: (item: EvidenceItem, rawFile?: File) => void;
   attachAnalysisResult: (evidenceId: string, result: ImageForensicResult) => void;
+  attachImageResult: (evidenceId: string, result: ImageForensicResult) => void;
+  attachVideoResult: (evidenceId: string, result: VideoForensicResult) => void;
+  attachAudioResult: (evidenceId: string, result: AudioForensicResult) => void;
+  attachTextResult: (evidenceId: string, result: TextForensicResult) => void;
   updateEvidenceStatus: (evidenceId: string, status: EvidenceItem['analysisStatus']) => void;
   addEvidenceNote: (
     evidenceId: string,
@@ -736,7 +743,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [demoMode, appendActivity, reportStorageFailure]
   );
 
-  const attachAnalysisResult = useCallback(
+  const attachImageResult = useCallback(
     (evidenceId: string, result: ImageForensicResult) => {
       setRealEvidence((prev) =>
         prev.map((item) => {
@@ -747,6 +754,7 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ...item,
             analysisStatus: nextStatus,
             analysisResult: result,
+            imageAnalysis: result,
             custodyLog: [
               ...item.custodyLog,
               {
@@ -765,6 +773,113 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         type: 'analysis_completed',
         title: 'Forensic analysis completed',
         detail: `Evidence ${evidenceId} analyzed via FastAPI engine (${result.analysisId}).`,
+        evidenceId,
+      });
+    },
+    [appendActivity]
+  );
+
+  const attachAnalysisResult = attachImageResult;
+
+  const attachVideoResult = useCallback(
+    (evidenceId: string, result: VideoForensicResult) => {
+      setRealEvidence((prev) =>
+        prev.map((item) => {
+          if (item.id !== evidenceId) return item;
+          const nextStatus =
+            result.assessment.status === 'REQUIRES_REVIEW' ? 'Requires Review' : 'Analyzed';
+          return {
+            ...item,
+            analysisStatus: nextStatus,
+            videoAnalysis: result,
+            custodyLog: [
+              ...item.custodyLog,
+              {
+                id: generateId('COC'),
+                timestamp: new Date().toISOString(),
+                action: 'Video forensic analysis completed',
+                actor: 'video_forensics',
+                origin: 'forensic_backend',
+                details: `Sampled ${result.sampled_frames.length} frames — ${result.temporal_analysis.scene_cuts_detected} scene cut(s), ${result.temporal_analysis.frozen_intervals_detected} frozen interval(s).`,
+              },
+            ],
+          };
+        })
+      );
+      appendActivity({
+        type: 'analysis_completed',
+        title: 'Video forensic analysis completed',
+        detail: `Evidence ${evidenceId} analyzed via video forensics pipeline.`,
+        evidenceId,
+      });
+    },
+    [appendActivity]
+  );
+
+  const attachAudioResult = useCallback(
+    (evidenceId: string, result: AudioForensicResult) => {
+      setRealEvidence((prev) =>
+        prev.map((item) => {
+          if (item.id !== evidenceId) return item;
+          const nextStatus =
+            result.assessment.status === 'REQUIRES_REVIEW' ? 'Requires Review' : 'Analyzed';
+          return {
+            ...item,
+            analysisStatus: nextStatus,
+            audioAnalysis: result,
+            custodyLog: [
+              ...item.custodyLog,
+              {
+                id: generateId('COC'),
+                timestamp: new Date().toISOString(),
+                action: 'Audio forensic analysis completed',
+                actor: 'audio_forensics',
+                origin: 'forensic_backend',
+                details: `Analysis ID ${result.analysis_id} — ${result.waveform_analysis.clipping_sample_count} clipped samples, ${result.temporal_analysis.amplitude_spikes_detected} spike(s).`,
+              },
+            ],
+          };
+        })
+      );
+      appendActivity({
+        type: 'analysis_completed',
+        title: 'Audio forensic analysis completed',
+        detail: `Evidence ${evidenceId} analyzed via audio forensics pipeline (${result.analysis_id}).`,
+        evidenceId,
+      });
+    },
+    [appendActivity]
+  );
+
+  const attachTextResult = useCallback(
+    (evidenceId: string, result: TextForensicResult) => {
+      setRealEvidence((prev) =>
+        prev.map((item) => {
+          if (item.id !== evidenceId) return item;
+          const nextStatus =
+            result.assessment.status === 'REQUIRES_REVIEW' ? 'Requires Review' : 'Analyzed';
+          return {
+            ...item,
+            analysisStatus: nextStatus,
+            textAnalysis: result,
+            custodyLog: [
+              ...item.custodyLog,
+              {
+                id: generateId('COC'),
+                timestamp: result.provenance.server_processing_metadata.processed_at_utc,
+                action: 'Text & context forensic analysis completed',
+                actor: 'text_forensics',
+                origin: 'forensic_backend',
+                details: `Analysis ID ${result.analysis_id} — ${result.statistics.word_count} words, ${result.unicode_analysis.total_suspicious_findings} Unicode observation(s).`,
+              },
+            ],
+          };
+        })
+      );
+      appendActivity({
+        type: 'analysis_completed',
+        title: 'Text forensic analysis completed',
+        detail: `Evidence ${evidenceId} analyzed via text forensics pipeline (${result.analysis_id}).`,
         evidenceId,
       });
     },
@@ -1030,6 +1145,10 @@ export const ForensicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     markReportGenerated,
     addEvidenceItem,
     attachAnalysisResult,
+    attachImageResult,
+    attachVideoResult,
+    attachAudioResult,
+    attachTextResult,
     updateEvidenceStatus,
     addEvidenceNote,
     assignEvidenceToInvestigation,

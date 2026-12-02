@@ -34,9 +34,56 @@ class Settings(BaseSettings):
         default=1_048_576, alias="MAX_REQUEST_BODY_OVERHEAD_BYTES", ge=1024
     )
 
-    cors_origins: List[str] = Field(default_factory=list, alias="CORS_ORIGINS")
+    cors_origins: List[str] | str = Field(default_factory=list, alias="CORS_ORIGINS")
 
     max_upload_bytes: int = Field(default=15 * 1024 * 1024, alias="MAX_UPLOAD_BYTES", ge=1)
+    max_video_upload_bytes: int = Field(
+        default=50 * 1024 * 1024, alias="MAX_VIDEO_UPLOAD_BYTES", ge=1
+    )
+    max_video_duration_seconds: float = Field(
+        default=300.0, alias="MAX_VIDEO_DURATION_SECONDS", gt=0.0
+    )
+    max_video_dimension: int = Field(default=4096, alias="MAX_VIDEO_DIMENSION", ge=16)
+    video_analysis_timeout_seconds: int = Field(
+        default=90, alias="VIDEO_ANALYSIS_TIMEOUT_SECONDS", ge=1
+    )
+    video_default_sample_count: int = Field(
+        default=8, alias="VIDEO_DEFAULT_SAMPLE_COUNT", ge=3, le=24
+    )
+    ffmpeg_bin: str = Field(default="ffmpeg", alias="FFMPEG_BIN")
+    ffprobe_bin: str = Field(default="ffprobe", alias="FFPROBE_BIN")
+    supported_video_formats: tuple[str, ...] = ("mp4", "mov", "webm", "mkv", "avi")
+
+    max_audio_upload_bytes: int = Field(
+        default=25 * 1024 * 1024, alias="MAX_AUDIO_UPLOAD_BYTES", ge=1
+    )
+    max_audio_duration_seconds: float = Field(
+        default=300.0, alias="MAX_AUDIO_DURATION_SECONDS", gt=0.0
+    )
+    audio_analysis_timeout_seconds: int = Field(
+        default=60, alias="AUDIO_ANALYSIS_TIMEOUT_SECONDS", ge=1
+    )
+    supported_audio_formats: tuple[str, ...] = (
+        "wav",
+        "mp3",
+        "m4a",
+        "aac",
+        "ogg",
+        "flac",
+        "webm",
+    )
+
+    max_text_upload_bytes: int = Field(
+        default=2 * 1024 * 1024, alias="MAX_TEXT_UPLOAD_BYTES", ge=1
+    )
+    max_text_characters: int = Field(
+        default=100_000, alias="MAX_TEXT_CHARACTERS", ge=1
+    )
+    text_analysis_timeout_seconds: int = Field(
+        default=30, alias="TEXT_ANALYSIS_TIMEOUT_SECONDS", ge=1
+    )
+    supported_text_formats: tuple[str, ...] = ("txt",)
+
     max_image_dimension: int = Field(default=12_000, alias="MAX_IMAGE_DIMENSION", ge=1)
     max_pixel_count: int = Field(
         default=40_000_000, alias="MAX_PIXEL_COUNT", ge=1, le=40_000_000

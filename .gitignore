@@ -13,3 +13,22 @@ backend/serviceAccountKey.json
 TruthLens_DeepLearning_Report.pdf
 TruthLens_Project_Report.pdf
 frontend/src.backup-*/
+
+# Google & Firebase credentials and service accounts
+application_default_credentials.json
+*application_default_credentials*.json
+*serviceAccount*.json
+*service_account*.json
+*service-account*.json
+*serviceAccountKey*.json
+*firebase-adminsdk*.json
+*credentials*.json
+*client_secret*.json
+*client_secrets*.json
+
+# Private keys and certificates
+*.pem
+*.key
+*.pkcs12
+*.p12
+*.pfx
