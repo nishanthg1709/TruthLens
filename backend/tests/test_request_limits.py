@@ -160,8 +160,8 @@ def test_asgi_multipart_body_limit_precedes_route_and_allows_bounded_upload(
         },
     )
     monkeypatch.setattr(
-        "app.api.routes.health.get_firebase_admin_app",
-        lambda _project_id: object(),
+        "app.api.routes.health.check_firebase_auth_ready",
+        lambda project_id=None: project_id or settings.firebase_project_id,
     )
 
     app = create_app()

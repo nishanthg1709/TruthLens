@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException
 
-from app.core.auth import FirebaseAuthUnavailable, get_firebase_admin_app
+from app.core.auth import FirebaseAuthUnavailable, check_firebase_auth_ready
 from app.core.config import get_settings
 from app.models.schemas import HealthResponse, ReadinessResponse
 
@@ -22,10 +22,10 @@ async def health() -> HealthResponse:
 
 @router.get("/ready", response_model=ReadinessResponse)
 async def readiness() -> ReadinessResponse:
-    """Report analysis code and Firebase app configuration without claiming live verification."""
+    """Report analysis code and Firebase public-cert configuration without claiming live verification."""
     settings = get_settings()
     try:
-        get_firebase_admin_app(settings.firebase_project_id)
+        check_firebase_auth_ready(settings.firebase_project_id)
     except FirebaseAuthUnavailable as exc:
         raise HTTPException(
             status_code=503,

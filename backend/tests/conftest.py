@@ -57,7 +57,10 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
             "email_verified": True,
         },
     )
-    monkeypatch.setattr("app.api.routes.health.get_firebase_admin_app", lambda _project_id: object())
+    monkeypatch.setattr(
+        "app.api.routes.health.check_firebase_auth_ready",
+        lambda project_id=None: project_id or settings.firebase_project_id,
+    )
 
     application = create_app()
     with TestClient(
