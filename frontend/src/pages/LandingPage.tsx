@@ -1,78 +1,354 @@
-import React, { useRef, useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'motion/react';
-import { ArrowRight, ArrowUpRight, MoveHorizontal } from 'lucide-react';
-import { VISUAL_ASSETS } from '../constants/assets';
-import { useAuth } from '../context/AuthContext';
-import { SafeMediaImage } from '../components/ui/ForensicPrimitives';
+import {
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+} from 'motion/react';
+import { ArrowRight } from 'lucide-react';
 import { FORENSIC_EASE } from '../components/ui/MotionPrimitives';
 
-const CAPABILITIES = [
-  {
-    index: '01',
-    title: 'Image Forensics Lab',
-    description:
-      'EXIF & metadata provenance inspection, Error Level Analysis, noise variance residuals, 2D FFT spectral profiles, and 4×4 regional grid deviation review.',
-  },
-  {
-    index: '02',
-    title: 'Video & Audio Workbenches',
-    description:
-      'Frame-by-frame video stepping with direct frame capture into Image Forensics, paired with acoustic waveform scrubbing and timestamped transcript review.',
-  },
-  {
-    index: '03',
-    title: 'Text, Cross-Modal & Comparison',
-    description:
-      'Token-level statement diffing, cross-modal evidence relationship graphs, and synchronized side-by-side opacity or pixel-difference inspection.',
-  },
-  {
-    index: '04',
-    title: 'Chain of Custody & PDF Dossiers',
-    description:
-      'Local Web Crypto SHA-256 hashing on intake, cloud-synced investigator case records, and exportable 15-section forensic examination reports.',
-  },
-];
+const FILM_GRAIN_SVG =
+  "data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E";
+
+const EDGE_SCALE_TICKS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
+const HERO_KEYFRAMES = `
+@keyframes tlHeroBgReveal {
+  0% { opacity: 0.42; filter: grayscale(100%) contrast(1.22) brightness(0.74); }
+  100% { opacity: 1; filter: grayscale(100%) contrast(1.26) brightness(1.18); }
+}
+@keyframes tlHeroBgRevealMobile {
+  0% { opacity: 0.45; filter: grayscale(100%) contrast(1.16) brightness(0.72); }
+  100% { opacity: 1; filter: grayscale(100%) contrast(1.20) brightness(1.08); }
+}
+@keyframes tlHeroKenBurns {
+  0%, 100% { transform: scale(1.02); }
+  50% { transform: scale(1.055); }
+}
+@keyframes tlHeroKenBurnsMobile {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.028); }
+}
+@keyframes tlHeroFadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes tlHeroFadeUp {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes tlHeroFadeDown {
+  0% { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes tlHeroScaleX {
+  0% { opacity: 0; transform: scaleX(0.28); }
+  100% { opacity: 1; transform: scaleX(1); }
+}
+@keyframes tlHeroScaleY {
+  0% { opacity: 0; transform: scaleY(0); }
+  100% { opacity: 1; transform: scaleY(1); }
+}
+@keyframes tlHeroHalo {
+  0%, 100% { opacity: 0.36; }
+  50% { opacity: 0.72; }
+}
+@keyframes tlHeroLightDrift {
+  0%, 100% { transform: translateX(-10%); opacity: 0.06; }
+  50% { transform: translateX(10%); opacity: 0.16; }
+}
+@keyframes tlHeroNotchDrift {
+  0%, 100% { transform: translateY(-18px) rotate(45deg); }
+  50% { transform: translateY(18px) rotate(45deg); }
+}
+@keyframes tlHeroRingPulse {
+  0%, 100% { opacity: 0.38; transform: translate(-50%, -50%) scale(0.92); }
+  50% { opacity: 0.85; transform: translate(-50%, -50%) scale(1.15); }
+}
+.tl-anim-bg {
+  animation: tlHeroBgReveal 1.35s cubic-bezier(0.16, 1, 0.3, 1) both, tlHeroKenBurns 18s ease-in-out infinite;
+}
+@media (max-width: 639px) {
+  .tl-anim-bg {
+    animation: tlHeroBgRevealMobile 1.35s cubic-bezier(0.16, 1, 0.3, 1) both, tlHeroKenBurnsMobile 18s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-anim { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .tl-anim-bg { animation: none !important; opacity: 1 !important; filter: grayscale(100%) contrast(1.26) brightness(1.18) !important; transform: scale(1) !important; }
+}
+@media (prefers-reduced-motion: reduce) and (max-width: 639px) {
+  .tl-anim-bg { filter: grayscale(100%) contrast(1.20) brightness(1.08) !important; }
+}
+`;
+
+/** Abstract geometric spatial-calibration grid & optical arc flanking the outer composition. */
+const SideInspectionMotif: React.FC<{
+  side: 'left' | 'right';
+}> = ({ side }) => {
+  const isLeft = side === 'left';
+
+  return (
+    <div
+      style={{
+        animation: 'tlHeroFadeIn 1s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both',
+      }}
+      className={`tl-anim hidden xl:flex flex-col items-center justify-center gap-6 absolute top-1/2 -translate-y-1/2 ${
+        isLeft ? 'left-12 2xl:left-20' : 'right-12 2xl:right-20'
+      }`}
+    >
+      <div className="flex flex-col items-center gap-1.5 opacity-45">
+        <span className="w-px h-10 bg-gradient-to-b from-transparent to-white/40" />
+        <span className="w-2.5 h-px bg-white/40" />
+      </div>
+
+      <div className="relative w-24 h-24 xl:w-28 xl:h-28">
+        <svg
+          viewBox="0 0 96 96"
+          fill="none"
+          aria-hidden="true"
+          className="w-full h-full text-white"
+        >
+          <g stroke="currentColor" strokeOpacity="0.14" strokeWidth="0.75">
+            <line x1="24" y1="4" x2="24" y2="92" />
+            <line x1="48" y1="4" x2="48" y2="92" />
+            <line x1="72" y1="4" x2="72" y2="92" />
+            <line x1="4" y1="24" x2="92" y2="24" />
+            <line x1="4" y1="48" x2="92" y2="48" />
+            <line x1="4" y1="72" x2="92" y2="72" />
+            <rect x="4" y="4" width="88" height="88" strokeOpacity="0.18" />
+          </g>
+          <circle
+            cx="48"
+            cy="48"
+            r="26"
+            stroke="currentColor"
+            strokeOpacity="0.2"
+            strokeWidth="0.75"
+            strokeDasharray="3 4"
+          />
+          <circle
+            cx="48"
+            cy="48"
+            r="5.5"
+            stroke="currentColor"
+            strokeOpacity="0.4"
+            strokeWidth="0.85"
+          />
+          <path
+            d="M4 14V4H14 M82 4H92V14 M4 82V92H14 M82 92H92V82"
+            stroke="currentColor"
+            strokeOpacity="0.45"
+            strokeWidth="1"
+          />
+          <rect
+            x={isLeft ? '48' : '24'}
+            y="24"
+            width="24"
+            height="24"
+            fill="currentColor"
+            fillOpacity="0.045"
+            stroke="currentColor"
+            strokeOpacity="0.3"
+            strokeWidth="0.75"
+          />
+        </svg>
+
+        <span
+          style={{
+            animation: `tlHeroRingPulse 5.5s ease-in-out ${isLeft ? '0s' : '1.4s'} infinite`,
+          }}
+          className="tl-anim absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white/70"
+        />
+      </div>
+
+      <div className="flex flex-col items-center gap-1.5 opacity-45">
+        <span className="w-2.5 h-px bg-white/40" />
+        <span className="w-px h-10 bg-gradient-to-t from-transparent to-white/40" />
+      </div>
+    </div>
+  );
+};
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const stageRef = useRef<HTMLDivElement | null>(null);
+  const prefersReducedMotion = useReducedMotion();
 
-  const [splitPct, setSplitPct] = useState(52);
-  const [dragging, setDragging] = useState(false);
-  const [coords, setCoords] = useState({ x: 624, y: 418, cell: 'r1_c2' });
+  // GPU-composited pointer parallax values (zero React re-renders)
+  const pointerX = useMotionValue(0);
+  const pointerY = useMotionValue(0);
+  const smoothX = useSpring(pointerX, { stiffness: 36, damping: 24, mass: 1.2 });
+  const smoothY = useSpring(pointerY, { stiffness: 36, damping: 24, mass: 1.2 });
+  const parallaxX = useTransform(smoothX, [-0.5, 0.5], [10, -10]);
+  const parallaxY = useTransform(smoothY, [-0.5, 0.5], [8, -8]);
 
-  const enterDestination = user ? '/home' : '/auth';
-
-  const updateSplit = (clientX: number) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) return;
-    const pct = ((clientX - rect.left) / rect.width) * 100;
-    setSplitPct(Math.max(8, Math.min(92, pct)));
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (prefersReducedMotion || e.pointerType !== 'mouse') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    pointerX.set((e.clientX - rect.left) / rect.width - 0.5);
+    pointerY.set((e.clientY - rect.top) / rect.height - 0.5);
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-    setCoords({
-      x: Math.round(rx * 1200),
-      y: Math.round(ry * 896),
-      cell: `r${Math.min(3, Math.floor(ry * 4))}_c${Math.min(3, Math.floor(rx * 4))}`,
-    });
-    if (dragging) updateSplit(e.clientX);
+  const handlePointerLeave = () => {
+    if (prefersReducedMotion) return;
+    pointerX.set(0);
+    pointerY.set(0);
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-tl-bg text-tl-text">
-      {/* Strict 3-Zone Landing Top Bar */}
-      <header className="sticky top-0 z-30 bg-tl-bg/92 backdrop-blur-md border-b border-tl-border">
-        <div className="max-w-[1440px] mx-auto h-16 px-5 lg:px-10 flex items-center justify-between gap-8">
+    <div
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className="relative min-h-[100svh] flex flex-col bg-[#050506] text-[#F4F4F5] overflow-x-clip"
+    >
+      <style>{HERO_KEYFRAMES}</style>
+
+      {/* Clipped Decorative Atmospheric & Framing Backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute inset-0 overflow-hidden"
+      >
+        {/* Background Photograph: Balanced Grayscale Contrast, Slow Zoom & Parallax */}
+        <motion.div
+          style={prefersReducedMotion ? undefined : { x: parallaxX, y: parallaxY }}
+          className="absolute inset-0 will-change-transform"
+        >
+          <picture>
+            <source srcSet="/images/hero-monochrome-lens.webp" type="image/webp" />
+            <img
+              src="/images/hero-monochrome-lens.jpg"
+              alt="High-contrast monochrome macro photograph of precision optical aperture blades"
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+              className="tl-anim-bg w-full h-full object-cover object-[51%_46%] sm:object-center will-change-transform"
+            />
+          </picture>
+        </motion.div>
+
+        {/* Chiaroscuro Contrast, Rim Vignette & Soft Optical Rim Lighting */}
+        {/* Portrait Mobile (< 640px) Gradients & Vignette */}
+        <div className="sm:hidden absolute inset-0 bg-gradient-to-b from-[#050506]/72 via-[#050506]/32 to-[#050506]/76" />
+        <div className="sm:hidden absolute inset-0 bg-[radial-gradient(ellipse_92%_48%_at_50%_49%,rgba(4,4,5,0.68)_0%,rgba(5,5,6,0.28)_60%,rgba(5,5,6,0.58)_86%,#050506_100%)]" />
+        {/* Desktop & Tablet (>= 640px) Preserved Gradients & Vignette */}
+        <div className="hidden sm:block absolute inset-0 bg-gradient-to-b from-[#050506]/78 via-[#050506]/16 to-[#050506]/86" />
+        <div className="hidden sm:block absolute inset-0 bg-[radial-gradient(ellipse_62%_50%_at_50%_48%,rgba(4,4,5,0.62)_0%,rgba(5,5,6,0.18)_54%,rgba(5,5,6,0.74)_80%,#050506_100%)]" />
+        <div
+          style={{ animation: 'tlHeroHalo 14s ease-in-out infinite' }}
+          className="tl-anim absolute inset-0 bg-[radial-gradient(ellipse_48%_34%_at_50%_42%,rgba(255,255,255,0.095),transparent_72%)]"
+        />
+        <div
+          style={{ animation: 'tlHeroLightDrift 22s ease-in-out infinite' }}
+          className="tl-anim absolute -inset-y-10 inset-x-0 bg-[radial-gradient(ellipse_28%_58%_at_50%_50%,rgba(255,255,255,0.12),transparent_72%)]"
+        />
+        {/* Subtle Film-Grain Texture */}
+        <div
+          style={{ backgroundImage: `url("${FILM_GRAIN_SVG}")` }}
+          className="absolute inset-0 opacity-[0.048] mix-blend-overlay"
+        />
+
+        {/* Concentric Optical Halo Rings Harmonized With Background Lens */}
+        <div
+          style={{ animation: 'tlHeroFadeIn 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both' }}
+          className="tl-anim absolute inset-0 flex items-center justify-center"
+        >
+          <div className="relative w-[min(90vw,700px)] h-[min(90vw,700px)] rounded-full border border-white/[0.065] flex items-center justify-center">
+            <div className="w-[74%] h-[74%] rounded-full border border-white/[0.045] flex items-center justify-center">
+              <div className="w-[54%] h-[54%] rounded-full border border-white/[0.03]" />
+            </div>
+            <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-px h-3 bg-white/25" />
+            <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-px h-3 bg-white/25" />
+            <span className="hidden sm:block absolute top-1/2 -left-1.5 -translate-y-1/2 w-3 h-px bg-white/25" />
+            <span className="hidden sm:block absolute top-1/2 -right-1.5 -translate-y-1/2 w-3 h-px bg-white/25" />
+          </div>
+        </div>
+
+        {/* Outer Forensic Framing Plate, Animated Corner Brackets & Side Composition */}
+        <div
+          style={{ animation: 'tlHeroFadeIn 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both' }}
+          className="tl-anim absolute inset-3 sm:inset-5 lg:inset-7 z-10 border border-white/[0.075]"
+        >
+          {[
+            'top-0 left-0 border-t border-l',
+            'top-0 right-0 border-t border-r',
+            'bottom-0 left-0 border-b border-l',
+            'bottom-0 right-0 border-b border-r',
+          ].map((posClass, idx) => (
+            <span
+              key={idx}
+              style={{
+                animation: `tlHeroFadeIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) ${0.25 + idx * 0.05}s both`,
+              }}
+              className={`tl-anim absolute -m-px w-4 h-4 sm:w-5 sm:h-5 border-white/45 ${posClass}`}
+            />
+          ))}
+
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-12 h-px bg-white/30" />
+          <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-px bg-white/30" />
+
+          {/* Subtle Horizontal Framing Lines Extending Inward From Edges Without Touching Center Text */}
+          <div
+            style={{ animation: 'tlHeroScaleX 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.45s both' }}
+            className="tl-anim hidden md:block origin-left absolute top-1/2 -translate-y-1/2 left-10 lg:left-14 w-16 xl:w-28 h-px bg-gradient-to-r from-white/25 to-transparent"
+          />
+          <div
+            style={{ animation: 'tlHeroScaleX 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.45s both' }}
+            className="tl-anim hidden md:block origin-right absolute top-1/2 -translate-y-1/2 right-10 lg:right-14 w-16 xl:w-28 h-px bg-gradient-to-l from-white/25 to-transparent"
+          />
+
+          {/* Outer Left & Right Vernier-Scale Rails */}
+          {(['left', 'right'] as const).map((side) => (
+            <div
+              key={side}
+              className={`hidden md:flex flex-col items-center justify-between absolute top-14 bottom-14 ${
+                side === 'left' ? 'left-5 lg:left-8' : 'right-5 lg:right-8'
+              }`}
+            >
+              <div className="relative h-full w-4 flex flex-col items-center justify-between py-2">
+                <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-gradient-to-b from-transparent via-white/[0.15] to-transparent" />
+                {EDGE_SCALE_TICKS.map((idx) => {
+                  const isCenter = idx === 5;
+                  const isMajor = idx % 2 === 0;
+                  return (
+                    <span
+                      key={idx}
+                      className={`relative z-10 h-px ${
+                        isCenter
+                          ? 'w-4 bg-white/45'
+                          : isMajor
+                            ? 'w-2.5 bg-white/22'
+                            : 'w-1.5 bg-white/12'
+                      }`}
+                    />
+                  );
+                })}
+                <span
+                  style={{ animation: 'tlHeroNotchDrift 14s ease-in-out infinite' }}
+                  className="tl-anim absolute top-1/2 -translate-y-1/2 w-2 h-2 rotate-45 border border-white/40 bg-[#050506]"
+                />
+              </div>
+            </div>
+          ))}
+
+          {/* Symmetrical Abstract Geometric Inspection Motifs Filling Outer Side Space */}
+          <SideInspectionMotif side="left" />
+          <SideInspectionMotif side="right" />
+        </div>
+      </div>
+
+      {/* Preserved Monochrome Header */}
+      <header
+        style={{ animation: 'tlHeroFadeDown 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both' }}
+        className="tl-anim relative z-30 w-full shrink-0 bg-gradient-to-b from-[#050506]/78 via-[#050506]/28 to-transparent"
+      >
+        <div className="max-w-[1440px] mx-auto h-14 sm:h-16 px-6 sm:px-10 lg:px-14 flex items-center justify-between gap-8">
           <a
             href="#top"
-            className="inline-flex items-center gap-2.5 text-tl-text whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 text-white whitespace-nowrap shrink-0"
           >
             <svg
               width="20"
@@ -80,7 +356,7 @@ export const LandingPage: React.FC = () => {
               viewBox="0 0 24 24"
               fill="none"
               aria-hidden="true"
-              className="text-tl-cyan shrink-0"
+              className="text-[#D4D4D8] shrink-0"
             >
               <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.5" />
               <circle cx="12" cy="12" r="2.75" stroke="currentColor" strokeWidth="1.5" />
@@ -95,382 +371,91 @@ export const LandingPage: React.FC = () => {
               TruthLens
             </span>
           </a>
-
-          <nav
-            aria-label="Landing navigation"
-            className="hidden md:flex items-center gap-8 text-sm font-medium text-tl-muted"
-          >
-            <a href="#capabilities" className="hover:text-tl-text transition-colors whitespace-nowrap">
-              Capabilities
-            </a>
-            <a href="#workflow" className="hover:text-tl-text transition-colors whitespace-nowrap">
-              Workflow
-            </a>
-            <a href="#standards" className="hover:text-tl-text transition-colors whitespace-nowrap">
-              Scientific Standards
-            </a>
-            <button
-              type="button"
-              onClick={() => navigate('/auth')}
-              className="hover:text-tl-text transition-colors whitespace-nowrap"
-            >
-              {user ? 'Switch Account' : 'Sign In'}
-            </button>
-          </nav>
-
-          <div className="shrink-0">
-            <motion.button
-              type="button"
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => navigate(enterDestination)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-tl-text text-tl-bg text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
-            >
-              <span>{user ? 'Open Workspace' : 'Get Started'}</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </motion.button>
-          </div>
         </div>
       </header>
 
-      {/* Main Editorial Landing Flow */}
-      <main id="top" className="flex-1 w-full max-w-[1440px] mx-auto px-5 lg:px-10">
-        {/* HERO SECTION */}
-        <section className="relative py-16 sm:py-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-          {/* Subtle atmospheric optical radiance */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -inset-x-10 -top-16 h-80 opacity-40 overflow-hidden"
-          >
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,var(--tl-cyan),transparent_70%)] opacity-10" />
-            <div className="absolute inset-0 bg-[linear-gradient(to_right,var(--tl-border)_1px,transparent_1px),linear-gradient(to_bottom,var(--tl-border)_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_30%,#000_60%,transparent_100%)] opacity-25" />
-          </div>
+      {/* Centered Suspenseful Monochrome Hero Content */}
+      <main id="top" className="relative z-20 flex-1 flex items-center justify-center">
+        <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-12 lg:px-20 py-3 sm:py-4 lg:py-5 flex flex-col items-center justify-center text-center">
+          <div className="relative w-full max-w-3xl lg:max-w-[60rem] mx-auto px-2 sm:px-8 py-2 sm:py-3 flex flex-col items-center text-center">
+            {/* Vertical Alignment Stem Above Headline */}
+            <div
+              aria-hidden="true"
+              style={{ animation: 'tlHeroScaleY 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.16s both' }}
+              className="tl-anim origin-bottom w-px h-3.5 sm:h-4 bg-gradient-to-b from-transparent to-white/35 mb-2.5 sm:mb-3"
+            />
 
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: FORENSIC_EASE }}
-            className="lg:col-span-6 flex flex-col justify-center space-y-7 z-10"
-          >
-            <div className="space-y-5">
-              <h1
-                className="font-display font-semibold tracking-[-0.03em] text-tl-text leading-[1.06] text-balance"
-                style={{ fontSize: 'clamp(2.75rem, 4.8vw, 4.25rem)' }}
+            {/* Oversized Photographic-Integrated Two-Phrase Headline */}
+            <h1
+              className="font-display leading-[0.98] text-balance"
+              style={{ fontSize: 'clamp(2.45rem, min(6vw, 8.2vh), 5.45rem)' }}
+            >
+              <span
+                style={{ animation: 'tlHeroFadeUp 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.22s both' }}
+                className="tl-anim block font-normal tracking-[-0.03em] bg-gradient-to-b from-white/92 via-[#D4D4D8]/85 to-[#A1A1AA]/72 bg-clip-text text-transparent drop-shadow-[0_6px_28px_rgba(0,0,0,0.9)]"
               >
-                See beyond the image. Verify what is real.
-              </h1>
+                See beyond the image.
+              </span>
+              <span
+                style={{ animation: 'tlHeroFadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both' }}
+                className="tl-anim block mt-1 sm:mt-2 font-semibold tracking-[-0.036em] bg-gradient-to-b from-white via-[#F4F4F5] to-[#D4D4D8] bg-clip-text text-transparent drop-shadow-[0_10px_38px_rgba(0,0,0,0.95)]"
+              >
+                Verify what is real.
+              </span>
+            </h1>
 
-              <p className="text-base sm:text-lg text-tl-muted leading-relaxed max-w-xl font-normal">
-                TruthLens is an optical and contextual forensic workstation for journalists,
-                researchers, and digital investigators. Inspect EXIF provenance, compression
-                residuals, noise variance, frequency spectra, and cross-modal evidence inside a
-                single verifiable chain of custody.
-              </p>
+            {/* Optical Divider Connecting Headline & Description */}
+            <div
+              aria-hidden="true"
+              style={{ animation: 'tlHeroScaleX 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.58s both' }}
+              className="tl-anim my-3.5 sm:my-4.5 flex items-center justify-center gap-3 w-44 sm:w-56"
+            >
+              <span className="flex-1 h-px bg-gradient-to-r from-transparent to-white/50" />
+              <span className="w-1.5 h-1.5 rotate-45 border border-white/60" />
+              <span className="flex-1 h-px bg-gradient-to-l from-transparent to-white/50" />
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 pt-1">
+            {/* Supporting Description Fade-In */}
+            <p
+              style={{
+                fontSize: 'clamp(1rem, min(1.38vw, 2.35vh), 1.24rem)',
+                animation: 'tlHeroFadeUp 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.66s both',
+              }}
+              className="tl-anim text-[#E4E4E7] leading-[1.64] sm:leading-[1.7] max-w-xl sm:max-w-2xl lg:max-w-[44rem] mx-auto font-normal drop-shadow-[0_2px_16px_rgba(0,0,0,0.92)]"
+            >
+              TruthLens is an optical and contextual forensic workstation for journalists,
+              researchers, and digital investigators. Inspect EXIF provenance, compression
+              residuals, noise variance, frequency spectra, and cross-modal evidence inside a
+              single verifiable chain of custody.
+            </p>
+
+            {/* Vertical Alignment Stem Connecting Description Directly to CTA */}
+            <div
+              aria-hidden="true"
+              style={{ animation: 'tlHeroScaleY 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.76s both' }}
+              className="tl-anim origin-top my-3 sm:my-4 w-px h-3.5 sm:h-4.5 bg-gradient-to-b from-white/35 via-white/18 to-transparent"
+            />
+
+            {/* Single Monochrome Hero CTA */}
+            <div
+              style={{ animation: 'tlHeroFadeUp 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.84s both' }}
+              className="tl-anim w-full sm:w-auto flex items-center justify-center"
+            >
               <motion.button
                 type="button"
-                whileHover={{ y: -1, scale: 1.01 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => navigate(enterDestination)}
-                className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-lg bg-tl-text text-tl-bg text-sm font-semibold hover:opacity-95 shadow-lg shadow-black/20 hover:shadow-xl transition-all whitespace-nowrap"
+                whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
+                transition={{ duration: 0.22, ease: FORENSIC_EASE }}
+                onClick={() => navigate('/auth')}
+                className="group w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 sm:px-8 py-3 sm:py-3.5 rounded-md bg-[#F4F4F5] text-[#050506] text-sm font-semibold hover:bg-white shadow-[0_12px_36px_rgba(0,0,0,0.65)] hover:shadow-[0_16px_42px_rgba(255,255,255,0.14),0_14px_38px_rgba(0,0,0,0.75)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-colors transition-shadow whitespace-nowrap"
               >
-                <span>{user ? 'Enter Forensic Workspace' : 'Sign In & Launch Workspace'}</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>Discover What’s Real</span>
+                <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
               </motion.button>
-              <button
-                type="button"
-                onClick={() => navigate('/auth?mode=signup')}
-                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-lg border border-tl-border bg-tl-panel/30 backdrop-blur-sm text-sm font-medium text-tl-text hover:border-tl-border-strong hover:bg-tl-panel/60 shadow-sm transition-all whitespace-nowrap"
-              >
-                <span>Create Investigator Account</span>
-              </button>
             </div>
-          </motion.div>
-
-          {/* Interactive Optical Split-Curtain Stage */}
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.08, ease: FORENSIC_EASE }}
-            className="lg:col-span-6 flex flex-col justify-center gap-3.5 z-10"
-          >
-            <div
-              ref={stageRef}
-              onMouseMove={handleMouseMove}
-              onMouseUp={() => setDragging(false)}
-              onMouseLeave={() => setDragging(false)}
-              onPointerDown={(e) => {
-                setDragging(true);
-                updateSplit(e.clientX);
-              }}
-              onPointerMove={(e) => {
-                if (dragging) updateSplit(e.clientX);
-              }}
-              onPointerUp={() => setDragging(false)}
-              className="relative w-full h-[400px] sm:h-[440px] lg:h-[480px] rounded-xl border border-tl-border bg-[#07080A] shadow-2xl shadow-black/50 ring-1 ring-white/10 overflow-hidden select-none cursor-crosshair"
-            >
-              {/* Right Layer: Luminance Residual & 4x4 Grid */}
-              <div className="absolute inset-0">
-                <SafeMediaImage
-                  src={VISUAL_ASSETS.demoEvidenceScene}
-                  alt="High-pass optical residual inspection view"
-                  className="w-full h-full object-cover grayscale contrast-[1.85] brightness-[0.72]"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 grid grid-cols-4 grid-rows-4 pointer-events-none"
-                >
-                  {Array.from({ length: 16 }).map((_, idx) => {
-                    const cellId = `r${Math.floor(idx / 4)}_c${idx % 4}`;
-                    const activeCell = coords.cell === cellId;
-                    const sampleFlag = cellId === 'r1_c2';
-                    return (
-                      <div
-                        key={cellId}
-                        className={`border-r border-b border-white/15 relative transition-colors ${
-                          sampleFlag
-                            ? 'bg-[#E5AA46]/15'
-                            : activeCell
-                              ? 'bg-white/6'
-                              : ''
-                        }`}
-                      >
-                        <span
-                          className={`absolute top-1.5 left-2 font-mono text-[10px] ${
-                            sampleFlag
-                              ? 'text-[#E5AA46]'
-                              : activeCell
-                                ? 'text-white/90'
-                                : 'text-white/35'
-                          }`}
-                        >
-                          {cellId}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Left Layer: Original Capture */}
-              <div
-                className="absolute inset-0 overflow-hidden"
-                style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
-              >
-                <SafeMediaImage
-                  src={VISUAL_ASSETS.demoEvidenceScene}
-                  alt="Original photographic capture"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-
-              {/* Top & Bottom Ambient Vignettes */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/75 to-transparent" />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 to-transparent" />
-
-              {/* Reticle Corner Brackets */}
-              <div aria-hidden="true" className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-white/40" />
-              <div aria-hidden="true" className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-white/40" />
-              <div aria-hidden="true" className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-white/40" />
-              <div aria-hidden="true" className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r border-white/40" />
-
-              {/* Top Status Labels */}
-              <div className="pointer-events-none absolute top-3.5 left-4 right-4 flex items-center justify-between text-[10px] font-mono tracking-wider text-white/90">
-                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/15">
-                  ORIGINAL CAPTURE
-                </span>
-                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/15">
-                  4×4 LUMINANCE GRID
-                </span>
-              </div>
-
-              {/* Interactive Split Divider */}
-              <div
-                style={{ left: `${splitPct}%` }}
-                className="pointer-events-none absolute inset-y-0 -translate-x-1/2 flex items-center justify-center"
-              >
-                <div className="w-px h-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.4)]" />
-                <div className="absolute w-8 h-8 rounded-full bg-[#0B0C0E]/95 border border-white/70 text-white flex items-center justify-center shadow-xl shadow-black/80 ring-2 ring-white/15 backdrop-blur-sm">
-                  <MoveHorizontal className="w-3.5 h-3.5 text-white" />
-                </div>
-              </div>
-
-              {/* Bottom Readout */}
-              <div className="pointer-events-none absolute bottom-3.5 left-4 right-4 flex items-center justify-between text-[10px] font-mono tracking-wider text-white/90 tabular-nums">
-                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/15">
-                  X:{String(coords.x).padStart(4, '0')} · Y:{String(coords.y).padStart(4, '0')} · {coords.cell}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md border border-white/15">
-                  DRAG TO INSPECT
-                </span>
-              </div>
-            </div>
-
-            {/* Stage Sub-bar */}
-            <div className="flex items-center justify-between gap-3 text-xs text-tl-muted px-1">
-              <span className="font-mono text-[11px] tracking-tight">Interactive optical inspection preview · Sample fixture</span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[10px] text-tl-muted tabular-nums">{Math.round(splitPct)}%</span>
-                <input
-                  type="range"
-                  min={8}
-                  max={92}
-                  value={Math.round(splitPct)}
-                  onChange={(e) => setSplitPct(Number(e.target.value))}
-                  aria-label="Move optical inspection split divider"
-                  className="w-24 accent-tl-cyan cursor-pointer"
-                />
-              </div>
-            </div>
-          </motion.div>
-        </section>
-
-        {/* Transition hairline to Capabilities */}
-        <div className="relative border-t border-tl-border">
-          <div className="absolute left-1/2 -top-px -translate-x-1/2 w-28 h-px bg-gradient-to-r from-transparent via-tl-cyan to-transparent" />
+          </div>
         </div>
-
-        {/* CAPABILITIES SECTION */}
-        <section id="capabilities" className="py-16 lg:py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-            <div className="lg:col-span-5 space-y-4">
-              <div className="text-xs text-tl-muted">Capabilities</div>
-              <h2 className="font-display text-3xl font-semibold tracking-tight text-tl-text leading-tight text-balance">
-                Every forensic modality in one authenticated workspace.
-              </h2>
-              <p className="text-sm text-tl-muted leading-relaxed">
-                Sign in to unlock your personal investigator workspace with cloud-synced case
-                dockets, live FastAPI image analysis integration, and full multimodal examination
-                labs.
-              </p>
-              <div className="pt-2">
-                <SafeMediaImage
-                  src={VISUAL_ASSETS.heroLab}
-                  alt="Digital forensic laboratory workstation"
-                  className="w-full h-56 object-cover rounded-lg border border-tl-border"
-                />
-              </div>
-            </div>
-
-            <div className="lg:col-span-7 divide-y divide-tl-border border-t border-b border-tl-border">
-              {CAPABILITIES.map((cap) => (
-                <div key={cap.index} className="py-6 flex items-start gap-5">
-                  <span className="font-mono text-xs text-tl-muted tabular-nums pt-1 shrink-0">
-                    {cap.index}
-                  </span>
-                  <div className="space-y-1.5">
-                    <h3 className="font-display text-xl font-medium text-tl-text">{cap.title}</h3>
-                    <p className="text-sm text-tl-muted leading-relaxed">{cap.description}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* WORKFLOW SECTION */}
-        <section id="workflow" className="border-t border-tl-border py-16 lg:py-20 space-y-10">
-          <div className="max-w-2xl space-y-2">
-            <div className="text-xs text-tl-muted">Investigation Flow</div>
-            <h2 className="font-display text-3xl font-semibold tracking-tight text-tl-text text-balance">
-              From landing to verified forensic dossier in three steps.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 lg:gap-12">
-            <div className="space-y-2.5">
-              <div className="font-mono text-xs text-tl-cyan">Step 01</div>
-              <h3 className="font-display text-lg font-medium text-tl-text">
-                Authenticate Investigator Session
-              </h3>
-              <p className="text-sm text-tl-muted leading-relaxed">
-                Sign in with your verified Google account to attribute case notes, custody logs,
-                and exported forensic reports to your investigator identity.
-              </p>
-            </div>
-            <div className="space-y-2.5">
-              <div className="font-mono text-xs text-tl-cyan">Step 02</div>
-              <h3 className="font-display text-lg font-medium text-tl-text">
-                Examine Signals &amp; Regional Grids
-              </h3>
-              <p className="text-sm text-tl-muted leading-relaxed">
-                Drop digital evidence to compute local SHA-256 digests, inspect EXIF metadata, ELA
-                residuals, 2D FFT spectra, and 4×4 spatial consistency.
-              </p>
-            </div>
-            <div className="space-y-2.5">
-              <div className="font-mono text-xs text-tl-cyan">Step 03</div>
-              <h3 className="font-display text-lg font-medium text-tl-text">
-                Document Findings &amp; Export
-              </h3>
-              <p className="text-sm text-tl-muted leading-relaxed">
-                Compile contextual notes, chain-of-custody entries, and explicit analytical
-                limitations into print-ready PDF or structured JSON dossiers.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* SCIENTIFIC STANDARDS & CTA BAND */}
-        <section
-          id="standards"
-          className="border-t border-tl-border py-16 lg:py-20 flex flex-col lg:flex-row lg:items-end justify-between gap-8"
-        >
-          <div className="max-w-2xl space-y-3">
-            <div className="text-xs text-tl-muted">Scientific Integrity</div>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-tl-text text-balance">
-              Built for human judgment—never black-box authenticity scores.
-            </h2>
-            <p className="text-sm text-tl-muted leading-relaxed">
-              Every TruthLens module reports measurable signal observations alongside explicit
-              recompression, resize, and screenshot limitations so investigators always know what
-              the evidence can—and cannot—prove.
-            </p>
-          </div>
-
-          <div className="shrink-0">
-            <motion.button
-              type="button"
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => navigate(enterDestination)}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-md bg-tl-text text-tl-bg text-sm font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
-            >
-              <span>{user ? 'Go to Workspace' : 'Continue to Sign In'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </motion.button>
-          </div>
-        </section>
       </main>
-
-      {/* Quiet Landing Footer */}
-      <footer className="border-t border-tl-border">
-        <div className="max-w-[1440px] mx-auto px-5 lg:px-10 py-7 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-tl-muted">
-          <div className="flex items-center gap-2">
-            <span className="font-display font-semibold text-sm text-tl-text">TruthLens</span>
-            <span aria-hidden="true">·</span>
-            <span>See beyond the image. Verify what is real.</span>
-          </div>
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => navigate('/auth')}
-              className="hover:text-tl-text transition-colors"
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/auth?mode=signup')}
-              className="hover:text-tl-text transition-colors"
-            >
-              Create Account
-            </button>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 };
